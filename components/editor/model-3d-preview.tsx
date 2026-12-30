@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
-import { Euler } from 'three';
+import { Euler, Path, Shape } from 'three';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import type {
@@ -21,6 +21,7 @@ import type {
   RampElement,
   SlabElement,
   StairElement,
+  StoryLevel,
   WallElement,
   BeamElement,
 } from '@/types/project';
@@ -28,6 +29,8 @@ import { ANNOTATION_TYPES } from '@/lib/editor/elements';
 import { blockById, instantiateBlock } from '@/lib/editor/blocks';
 import type { DisciplineView } from '@/lib/editor/discipline';
 import { isElementVisibleInDiscipline } from '@/lib/editor/layers';
+import { chainPaths, isHostedOpening, slabOpeningProfile, wallOpeningProfile, type HostedOpening } from '@/lib/editor/plan-geometry';
+import { rectCorners, sampleArcPoints, type Point } from '@/lib/editor/geometry';
 
 function cmToMeters(value: number): number {
   return value / 100;
@@ -62,7 +65,20 @@ function Mesh({ children, selected, onSelect, ...props }: Selectable & { childre
   );
 }
 
-function WallMesh({ wall, selected, onSelect, translucent }: { wall: WallElement; translucent: boolean } & Selectable) {
+function shapeOf(outer: Point[], holes: Point[][] = []): Shape {
+  const addPath = (path: Path, points: Point[]) => {
+    path.moveTo(cmToMeters(points[0].x), cmToMeters(points[0].y));
+    points.slice(1).forEach((p) => path.lineTo(cmToMeters(p.x), cmToMeters(p.y)));
+    path.closePath();
+    return path;
+  };
+  const shape = new Shape();
+  if (outer.length >= 3) addPath(shape, outer);
+  shape.holes = holes.filter((hole) => hole.length >= 3).map((hole) => addPath(new Path(), hole));
+  return shape;
+}
+
+function WallMesh({ wall, openings, selected, onSelect, translucent }: { wall: WallElement; openings: HostedOpening[]; translucent: boolean } & Selectable) {
   const startX = cmToMeters(wall.x1);
   const startZ = -cmToMeters(wall.y1);
   const endX = cmToMeters(wall.x2);
@@ -70,14 +86,27 @@ function WallMesh({ wall, selected, onSelect, translucent }: { wall: WallElement
   const x = (startX + endX) / 2;
   const z = (startZ + endZ) / 2;
   const length = Math.hypot(endX - startX, endZ - startZ);
-  const height = wall.properties.height ?? 2.5;
-  const thickness = wall.properties.thickness ?? 0.15;
+  const height = wall.properties.height_hw ?? wall.properties.height ?? 2.5;
+  const thickness = wall.properties.thickness_tw ?? wall.properties.thickness ?? 0.15;
   const base = wall.properties.base_elevation ?? 0;
+  const holes = openings.map((opening) => wallOpeningProfile(opening, wall));
+  const outline = [{ x: 0, y: 0 }, { x: length * 100, y: 0 }, { x: length * 100, y: height * 100 }, { x: 0, y: height * 100 }];
+  const material = <meshStandardMaterial color={selected ? SELECT_COLOR : '#64748b'} transparent={translucent && !selected} opacity={translucent && !selected ? 0.45 : 1} />;
+  if (holes.some((hole) => hole.length >= 3)) return (
+    <group position={[startX, base, startZ]} rotation={[0, wall.rotation, 0]}>
+      <Mesh position={[0, 0, -thickness / 2]} selected={selected} onSelect={onSelect}>
+        <extrudeGeometry args={[shapeOf(outline, holes), { depth: thickness, bevelEnabled: false }]} />
+        {material}
+      </Mesh>
+      {openings.map((opening, i) => <CadOutline key={opening.id} paths={[holes[i]]} mode="vertical"
+        selected={false} onSelect={onSelect} />)}
+    </group>
+  );
 
   return (
     <Mesh position={[x, base + height / 2, z]} rotation={[0, wall.rotation, 0]} selected={selected} onSelect={onSelect}>
       <boxGeometry args={[length, height, thickness]} />
-      <meshStandardMaterial color={selected ? SELECT_COLOR : '#64748b'} transparent={translucent && !selected} opacity={translucent && !selected ? 0.45 : 1} />
+      {material}
     </Mesh>
   );
 }
@@ -151,10 +180,16 @@ function BraceMesh({ brace, selected, onSelect }: { brace: BraceElement } & Sele
   );
 }
 
-function SlabMesh({ slab, selected, onSelect }: { slab: SlabElement } & Selectable) {
+function SlabMesh({ slab, openings, selected, onSelect }: { slab: SlabElement; openings: HostedOpening[] } & Selectable) {
   const { x, z } = planCenter(slab);
   const { w, d } = planSize(slab);
   const { thickness, top_elevation } = slab.properties;
+  if (openings.length || slab.rotation) return (
+    <Mesh position={[0, top_elevation - thickness, 0]} rotation={[-Math.PI / 2, 0, 0]} selected={selected} onSelect={onSelect}>
+      <extrudeGeometry args={[shapeOf(rectCorners(slab), openings.map((opening) => slabOpeningProfile(opening, slab))), { depth: thickness, bevelEnabled: false }]} />
+      <meshStandardMaterial color={selected ? SELECT_COLOR : '#475569'} transparent opacity={0.85} />
+    </Mesh>
+  );
 
   return (
     <Mesh position={[x, top_elevation - thickness / 2, z]} selected={selected} onSelect={onSelect}>
@@ -275,14 +310,40 @@ function PileMesh({ pile, selected, onSelect }: { pile: PileElement } & Selectab
   );
 }
 
-function ElementMesh({ element, discipline, selectedIds, onSelectElement }: { element: ProjectElement; discipline: DisciplineView; selectedIds: string[]; onSelectElement?: (id: string) => void }) {
+function CadOutline({ paths, mode = 'plan', color = '#c4b5fd', selected, onSelect }: { paths: Point[][]; mode?: 'vertical' | 'plan'; color?: string } & Selectable) {
+  return <>{paths.map((path, index) => path.length > 1 && <lineSegments key={index} onPointerDown={(event) => { event.stopPropagation(); onSelect(); }}>
+    <bufferGeometry>
+      <bufferAttribute attach="attributes-position" args={[new Float32Array(path.slice(1).flatMap((p, i) => [path[i], p].flatMap((v) =>
+        mode === 'vertical' ? [cmToMeters(v.x), cmToMeters(v.y), 0.09] : [cmToMeters(v.x), 0.015, -cmToMeters(v.y)]))), 3]} />
+    </bufferGeometry>
+    <lineBasicMaterial color={selected ? SELECT_COLOR : color} />
+  </lineSegments>)}</>;
+}
+
+const CAD_PREVIEW_TYPES = new Set(['circle', 'arc', 'polyline', 'spline', 'polygon']);
+
+function cadPaths(element: ProjectElement): Point[][] {
+  if (element.element_type === 'arc') {
+    const p = element.properties;
+    return [sampleArcPoints(p.cx, p.cy, p.radius, p.start_angle, p.end_angle, p.clockwise)];
+  }
+  if (element.element_type === 'circle') {
+    return [Array.from({ length: 73 }, (_, i) => ({
+      x: element.x1 + element.properties.radius * Math.cos(i * Math.PI / 36),
+      y: element.y1 + element.properties.radius * Math.sin(i * Math.PI / 36),
+    }))];
+  }
+  return chainPaths(element);
+}
+
+function ElementMesh({ element, openings, discipline, selectedIds, onSelectElement }: { element: ProjectElement; openings: HostedOpening[]; discipline: DisciplineView; selectedIds: string[]; onSelectElement?: (id: string) => void }) {
   const props = {
     selected: selectedIds.includes(element.id),
     onSelect: () => onSelectElement?.(element.id),
   };
   switch (element.element_type) {
     case 'wall':
-      return <WallMesh wall={element} translucent={discipline === 'unified'} {...props} />;
+      return <WallMesh wall={element} openings={openings} translucent={discipline === 'unified'} {...props} />;
     case 'column':
       return <ColumnMesh column={element} {...props} />;
     case 'beam': {
@@ -300,7 +361,7 @@ function ElementMesh({ element, discipline, selectedIds, onSelectElement }: { el
     case 'brace':
       return <BraceMesh brace={element as BraceElement} {...props} />;
     case 'slab':
-      return <SlabMesh slab={element as SlabElement} {...props} />;
+      return <SlabMesh slab={element as SlabElement} openings={openings} {...props} />;
     case 'footing':
     case 'mat_foundation':
       return <FoundationPlateMesh element={element} {...props} />;
@@ -311,7 +372,13 @@ function ElementMesh({ element, discipline, selectedIds, onSelectElement }: { el
     case 'pile':
       return <PileMesh pile={element as PileElement} {...props} />;
     case 'opening':
-      return <OpeningMesh opening={element as OpeningElement} {...props} />;
+      return element.properties.host_id ? null : <OpeningMesh opening={element as OpeningElement} {...props} />;
+    case 'circle':
+    case 'arc':
+    case 'polyline':
+    case 'spline':
+    case 'polygon':
+      return <CadOutline paths={cadPaths(element)} {...props} />;
     default:
       return null;
   }
@@ -324,6 +391,10 @@ function sceneBounds(elements: ProjectElement[]) {
   const xs: number[] = [];
   const zs: number[] = [];
   for (const el of elements) {
+    for (const p of CAD_PREVIEW_TYPES.has(el.element_type) ? cadPaths(el).flat() : []) {
+      xs.push(cmToMeters(p.x));
+      zs.push(-cmToMeters(p.y));
+    }
     xs.push(cmToMeters(el.x1), cmToMeters(el.x2));
     zs.push(-cmToMeters(el.y1), -cmToMeters(el.y2));
   }
@@ -338,6 +409,7 @@ function sceneBounds(elements: ProjectElement[]) {
 
 export function Model3DPreview({
   elements,
+  stories,
   blocks = [],
   layers = NO_LAYERS,
   discipline = 'unified',
@@ -345,6 +417,7 @@ export function Model3DPreview({
   onSelectElement,
 }: {
   elements: ProjectElement[];
+  stories?: StoryLevel[];
   blocks?: BlockDefinition[];
   layers?: PlanLayer[];
   discipline?: DisciplineView;
@@ -374,11 +447,19 @@ export function Model3DPreview({
     }
     return {
       renderable: expanded.filter(
-        (el) => el.element_type !== 'door' && el.element_type !== 'window' && !ANNOTATION_TYPES.has(el.element_type),
+        (el) => el.element_type !== 'door' && el.element_type !== 'window' && (CAD_PREVIEW_TYPES.has(el.element_type) || !ANNOTATION_TYPES.has(el.element_type)),
       ),
       ghostParent,
     };
   }, [elements, blocks, layers, discipline]);
+  const openingsByHost = useMemo(() => {
+    const result = new Map<string, HostedOpening[]>();
+    elements.filter(isHostedOpening).forEach((opening) => {
+      const id = opening.properties.host_id;
+      if (id) result.set(id, [...(result.get(id) ?? []), opening]);
+    });
+    return result;
+  }, [elements]);
   const effectiveSelected = useMemo(() => {
     const ids = new Set(selectedIds);
     for (const [ghostId, parentId] of ghostParent) {
@@ -416,13 +497,15 @@ export function Model3DPreview({
         />
         <gridHelper args={[bounds.size, 20, '#334155', '#1e293b']} position={[bounds.center.x, 0, bounds.center.z]} />
         {renderable.map((element) => (
+          <group key={element.id} position-y={cmToMeters(stories?.find((story) => story.id === element.properties.level_id)?.elevation_z ?? 0)}>
           <ElementMesh
-            key={element.id}
             element={element}
+            openings={openingsByHost.get(element.id) ?? []}
             discipline={discipline}
             selectedIds={effectiveSelected}
             onSelectElement={(id) => onSelectElement?.(ghostParent.get(id) ?? id)}
           />
+          </group>
         ))}
         <OrbitControls makeDefault target={[bounds.center.x, 1, bounds.center.z]} />
       </Canvas>

@@ -3,7 +3,7 @@ import type { DeviceSession, User } from '@/types/auth';
 import type { Folder } from '@/types/folder';
 import type { InvitePreview, ProjectShare, Team, TeamDetail, TeamInviteCreated, TeamMember, TeamRole } from '@/types/team';
 import type { ElementLoad, ElementLoadCreate, ElementLoadUpdate, LoadCase, LoadCaseCreate, LoadCaseUpdate } from '@/types/structural-load';
-import type { BlockCreatePayload, BlockDefinition, CatalogPresets, DesignSettings, DocumentState, ElementType, HistoryResponse, Material, Project, ProjectElement, Section, SectionShape, MaterialCategory } from '@/types/project';
+import type { BlockCreatePayload, BlockDefinition, CatalogPresets, DesignSettings, DocumentState, ElementType, GridConfig, HistoryResponse, LevelsPayload, Material, Project, ProjectElement, Section, SectionShape, MaterialCategory } from '@/types/project';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
@@ -77,6 +77,10 @@ export const api = {
   deleteLoad: (projectId: string, loadId: string) => request<void>(`/api/projects/${projectId}/loads/${loadId}`, { method: 'DELETE' }, true),
   createProject: (payload: { name: string; description: string }) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(payload) }, true),
   updateProject: (id: string, payload: Partial<{ name: string; description: string; design_settings: DesignSettings }>) => request<Project>(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
+  getProjectGrids: (projectId: string) => request<GridConfig>(`/api/projects/${projectId}/grids`),
+  updateProjectGrids: (projectId: string, payload: GridConfig) => request<GridConfig>(`/api/projects/${projectId}/grids`, { method: 'PUT', body: JSON.stringify(payload) }, true),
+  getProjectLevels: (projectId: string) => request<LevelsPayload>(`/api/projects/${projectId}/levels`),
+  updateProjectLevels: (projectId: string, payload: LevelsPayload) => request<LevelsPayload>(`/api/projects/${projectId}/levels`, { method: 'PUT', body: JSON.stringify(payload) }, true),
   elements: (id: string) => request<ProjectElement[]>(`/api/projects/${id}/elements`),
   createElement: (projectId: string, payload: ElementPayload) => request<ProjectElement>(`/api/projects/${projectId}/elements`, { method: 'POST', body: JSON.stringify(payload) }, true),
   updateElement: (projectId: string, id: string, payload: Omit<ElementPayload, 'id'>) => request<ProjectElement>(`/api/projects/${projectId}/elements/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),

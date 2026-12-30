@@ -23,6 +23,7 @@ import {
 } from '@/lib/editor/geometry';
 import { arcSpecFromPoints, createArc, drawModeOf } from '@/lib/editor/elements';
 import { DEFAULT_DIM_STYLES, dimensionGeometry } from '@/lib/editor/annotations';
+import { chainControls, chainGeometry, chainPaths, isHostedOpening } from '@/lib/editor/plan-geometry';
 
 export { rectCorners };
 
@@ -297,6 +298,17 @@ export function cloneElement(el: ProjectElement, id?: string): ProjectElement {
 export function mapElementPoints(el: ProjectElement, fn: (p: Point) => Point): ProjectElement {
   const mode = drawModeOf(el.element_type);
   const next = { ...el, properties: { ...el.properties } } as ProjectElement;
+  const origin = fn({ x: 0, y: 0 });
+  const reverse = cross(sub(fn({ x: 1, y: 0 }), origin), sub(fn({ x: 0, y: 1 }), origin)) < 0;
+  const mapPoint = <T extends Point & { bulge?: number | null }>(p: T): T => ({
+    ...p, ...fn(p), ...(reverse && p.bulge != null ? { bulge: -p.bulge } : {}),
+  });
+  if (isHostedOpening(next) && next.properties.polygon) {
+    const polygon = next.properties.polygon;
+    next.properties = { ...next.properties, polygon: {
+      ...polygon, outer_ring: polygon.outer_ring?.map(mapPoint), inner_rings: polygon.inner_rings?.map((ring) => ring.map(mapPoint)),
+    } };
+  }
 
   if (mode === 'point') {
     const c = fn({ x: el.x1, y: el.y1 });
@@ -338,19 +350,25 @@ export function mapElementPoints(el: ProjectElement, fn: (p: Point) => Point): P
     next.x2 = c.x + radius;
     next.y2 = c.y;
     next.rotation = 0;
+    if (next.element_type === 'circle') next.properties = { ...next.properties, center: c };
     return next;
   }
-  if (mode === 'poly') {
-    const points = ((el.properties as { points?: Point[] }).points ?? []).map(fn);
-    if (points.length >= 2) {
-      next.x1 = points[0].x;
-      next.y1 = points[0].y;
-      next.x2 = points[points.length - 1].x;
-      next.y2 = points[points.length - 1].y;
-      next.length = points.reduce((sum, p, i) => (i === 0 ? 0 : sum + distance(points[i - 1], p)), 0);
+  if (next.element_type === 'polyline' || next.element_type === 'spline' || next.element_type === 'polygon') {
+    const points = chainControls(next).map(mapPoint);
+    if (next.element_type === 'polyline') next.properties.points = points;
+    else if (next.element_type === 'spline') next.properties.control_points = points;
+    else {
+      const props = next.properties;
+      props.outer_ring = points;
+      props.inner_rings = props.inner_rings?.map((ring) => ring.map(mapPoint));
+      if (props.plane_3d) {
+        props.plane_3d = {
+          origin: mapPoint(props.plane_3d.origin),
+          normal: { ...props.plane_3d.normal, ...sub(fn(props.plane_3d.normal), origin) },
+        };
+      }
     }
-    next.properties = { ...next.properties, points } as typeof next.properties;
-    return next;
+    return points.length ? { ...next, ...chainGeometry(points, chainPaths(next)) } : next;
   }
   if (mode === 'arc') {
     const props = (el as ArcElement).properties;
@@ -362,6 +380,7 @@ export function mapElementPoints(el: ProjectElement, fn: (p: Point) => Point): P
     next.y1 = start.y;
     next.x2 = end.x;
     next.y2 = end.y;
+    const spec = arcSpecFromPoints(start, mid, end);
     next.properties = {
       ...props,
       cx: center.x,
@@ -369,12 +388,13 @@ export function mapElementPoints(el: ProjectElement, fn: (p: Point) => Point): P
       mid,
       start_angle: normalizeAngle(Math.atan2(start.y - center.y, start.x - center.x)),
       end_angle: normalizeAngle(Math.atan2(end.y - center.y, end.x - center.x)),
+      ...spec,
     } as typeof next.properties;
     const nextProps = next.properties as ArcElement['properties'];
-    const sweep = props.clockwise
+    const sweep = nextProps.clockwise
       ? ccwSweep(nextProps.end_angle, nextProps.start_angle)
       : ccwSweep(nextProps.start_angle, nextProps.end_angle);
-    next.length = Math.max(1, props.radius * sweep);
+    next.length = Math.max(1, nextProps.radius * sweep);
     next.rotation = 0;
     return next;
   }
@@ -439,10 +459,6 @@ export function mirrorElement(el: ProjectElement, a: Point, b: Point): ProjectEl
   };
   const mode = drawModeOf(el.element_type);
   const next = mapElementPoints(el, reflect);
-  if (mode === 'arc') {
-    const props = next.properties as ArcElement['properties'];
-    next.properties = { ...props, clockwise: !props.clockwise } as typeof next.properties;
-  }
   if (mode === 'rect' || (mode === 'point' && (el.element_type === 'column' || el.element_type === 'text'))) {
     // A mirrored rectangle keeps its shape; its orientation maps to 2θ − α.
     const mirrored = normalizeAngle(2 * axisAngle - el.rotation);
@@ -491,7 +507,7 @@ export function scaleElement(el: ProjectElement, base: Point, factor: number): P
       y2: c.y,
       length: 2 * Math.PI * radius,
       rotation: 0,
-      properties: { ...el.properties, radius },
+      properties: { ...el.properties, radius, center: c },
     } as ProjectElement);
   }
   if (mode === 'point') {
@@ -515,7 +531,7 @@ export function scaleElement(el: ProjectElement, base: Point, factor: number): P
   if (mode === 'arc') {
     const next = mapElementPoints(el, grow);
     const props = (next as ArcElement).properties;
-    const radius = Math.max(1, props.radius * factor);
+    const radius = props.radius;
     next.properties = { ...props, radius } as typeof next.properties;
     const sweep = props.clockwise ? ccwSweep(props.end_angle, props.start_angle) : ccwSweep(props.start_angle, props.end_angle);
     next.length = Math.max(1, radius * sweep);
@@ -671,7 +687,11 @@ export function offsetElement(el: ProjectElement, side: Point, distanceCm?: numb
     const cloned = cloneElement(el) as ArcElement;
     const startAngle = props.start_angle;
     const endAngle = props.end_angle;
-    cloned.properties = { ...props, radius: nextRadius } as typeof cloned.properties;
+    const mid = {
+      x: center.x + (props.mid.x - center.x) * nextRadius / props.radius,
+      y: center.y + (props.mid.y - center.y) * nextRadius / props.radius,
+    };
+    cloned.properties = { ...props, radius: nextRadius, mid, through_point: mid };
     cloned.x1 = center.x + Math.cos(startAngle) * nextRadius;
     cloned.y1 = center.y + Math.sin(startAngle) * nextRadius;
     cloned.x2 = center.x + Math.cos(endAngle) * nextRadius;
@@ -681,12 +701,12 @@ export function offsetElement(el: ProjectElement, side: Point, distanceCm?: numb
     return cloned;
   }
 
-  if (mode === 'poly') {
+  if (el.element_type === 'polyline' && !chainControls(el).some((point) => point.bulge)) {
     const props = el.properties as { points?: Point[]; closed?: boolean };
     const points = props.points ?? [];
     if (points.length < 2) return null;
     const closed = Boolean(props.closed);
-    const base = props.closed ? points.slice(0, -1) : points;
+    const base = props.closed && distance(points[0], points[points.length - 1]) < 1e-4 ? points.slice(0, -1) : points;
     // Sign from the click's side relative to the nearest segment.
     let best = Infinity;
     let sideSign = 1;
@@ -926,8 +946,9 @@ export function gripsFor(el: ProjectElement): Grip[] {
     return grips;
   }
   if (mode === 'poly') {
-    const points = (el.properties as { points?: Point[] }).points ?? [];
-    const limit = (el.properties as { closed?: boolean }).closed ? points.length - 1 : points.length;
+    const points = chainControls(el);
+    const repeated = points.length > 1 && distance(points[0], points[points.length - 1]) < 1e-4;
+    const limit = repeated ? points.length - 1 : points.length;
     for (let i = 0; i < limit; i += 1) {
       grips.push({ kind: 'vertex', key: `vertex:${i}`, point: points[i], index: i });
     }
@@ -1015,18 +1036,15 @@ export function applyGrip(el: ProjectElement, grip: Grip, point: Point): Project
     } as ProjectElement);
   }
   if (grip.kind === 'vertex' && mode === 'poly' && grip.index !== undefined) {
-    const points = ((el.properties as { points?: Point[] }).points ?? []).slice();
+    const points = chainControls(el).slice();
     if (grip.index >= points.length) return el;
-    points[grip.index] = point;
-    const closed = Boolean((el.properties as { closed?: boolean }).closed);
-    if (closed && grip.index === 0) points[points.length - 1] = point;
-    next.x1 = points[0].x;
-    next.y1 = points[0].y;
-    next.x2 = points[points.length - 1].x;
-    next.y2 = points[points.length - 1].y;
-    next.length = points.reduce((sum, p, i) => (i === 0 ? 0 : sum + distance(points[i - 1], p)), 0);
-    next.properties = { ...next.properties, points } as typeof next.properties;
-    return retime(next);
+    const repeated = points.length > 1 && distance(points[0], points[points.length - 1]) < 1e-4;
+    points[grip.index] = { ...points[grip.index], ...point };
+    if (repeated && grip.index === 0) points[points.length - 1] = points[0];
+    if (next.element_type === 'polyline') next.properties = { ...next.properties, points };
+    if (next.element_type === 'spline') next.properties = { ...next.properties, control_points: points };
+    if (next.element_type === 'polygon') next.properties = { ...next.properties, outer_ring: points };
+    return retime({ ...next, ...chainGeometry(points, chainPaths(next)) });
   }
   if (grip.kind === 'vertex' && mode === 'arc') {
     // Moving the through-point re-fits the circle through (start, mid, end).
@@ -1043,33 +1061,14 @@ export function applyGrip(el: ProjectElement, grip: Grip, point: Point): Project
 
 function applyGripArcMid(el: ArcElement): ProjectElement | null {
   const spec = el.properties;
-  const circle = circleFrom3(segStart(el), spec.mid, segEnd(el));
-  if (!circle) return null;
-  const startAngle = Math.atan2(el.y1 - circle.center.y, el.x1 - circle.center.x);
-  const midAngle = Math.atan2(spec.mid.y - circle.center.y, spec.mid.x - circle.center.x);
-  const endAngle = Math.atan2(el.y2 - circle.center.y, el.x2 - circle.center.x);
-  const onCcwPath = ccwSweep(startAngle, midAngle) <= ccwSweep(startAngle, endAngle);
-  const startN = normalizeAngle(startAngle);
-  const endN = normalizeAngle(endAngle);
-  const sweep = !onCcwPath ? ccwSweep(endN, startN) : ccwSweep(startN, endN);
+  const fit = arcSpecFromPoints(segStart(el), spec.mid, segEnd(el));
+  if (!fit) return null;
+  const sweep = fit.clockwise ? ccwSweep(fit.end_angle, fit.start_angle) : ccwSweep(fit.start_angle, fit.end_angle);
   return retime({
     ...el,
-    length: Math.max(1, circle.radius * sweep),
-    properties: { ...spec, cx: circle.center.x, cy: circle.center.y, radius: circle.radius, start_angle: startN, end_angle: endN, clockwise: !onCcwPath },
+    length: Math.max(1, fit.radius * sweep),
+    properties: { ...spec, ...fit },
   } as ProjectElement);
-}
-
-function circleFrom3(p1: Point, p2: Point, p3: Point): { center: Point; radius: number } | null {
-  const d = 2 * (p1.x * (p2.y - p3.y) + p2.x * (p3.y - p1.y) + p3.x * (p1.y - p2.y));
-  if (Math.abs(d) < 1e-9) return null;
-  const a1 = p1.x * p1.x + p1.y * p1.y;
-  const a2 = p2.x * p2.x + p2.y * p2.y;
-  const a3 = p3.x * p3.x + p3.y * p3.y;
-  const center = {
-    x: (a1 * (p2.y - p3.y) + a2 * (p3.y - p1.y) + a3 * (p1.y - p2.y)) / d,
-    y: (a1 * (p3.x - p2.x) + a2 * (p1.x - p3.x) + a3 * (p2.x - p1.x)) / d,
-  };
-  return { center, radius: distance(center, p1) };
 }
 
 /** Drag a rotated-aware rect corner: the opposite corner stays anchored in
@@ -1155,14 +1154,8 @@ export function pickDistance(p: Point, el: ProjectElement): number {
     return inside ? 0 : best;
   }
   if (mode === 'poly') {
-    const points = (el.properties as { points?: Point[] }).points ?? [];
-    if (points.length < 2) return distance(p, segStart(el));
-    let best = Infinity;
-    const count = points.length;
-    for (let i = 0; i < count - 1; i += 1) {
-      best = Math.min(best, projectPointOnSegment(p, points[i], points[i + 1]).distance);
-    }
-    return best;
+    const segments = outlineSegments(el);
+    return segments.length ? segments.reduce((best, [a, b]) => Math.min(best, projectPointOnSegment(p, a, b).distance), Infinity) : distance(p, segStart(el));
   }
   if (mode === 'arc') {
     const props = (el as ArcElement).properties;
@@ -1223,7 +1216,7 @@ export function definingPoints(el: ProjectElement): Point[] {
     ];
   }
   if (mode === 'poly') {
-    return (el.properties as { points?: Point[] }).points ?? [segStart(el), segEnd(el)];
+    return chainPaths(el).flat();
   }
   const props = (el as ArcElement).properties;
   return [segStart(el), segEnd(el), props.mid];
@@ -1255,10 +1248,7 @@ export function outlineSegments(el: ProjectElement): [Point, Point][] {
     return c.map((p, i) => [p, c[(i + 1) % 4]] as [Point, Point]);
   }
   if (mode === 'poly') {
-    const points = (el.properties as { points?: Point[] }).points ?? [];
-    const segs: [Point, Point][] = [];
-    for (let i = 0; i < points.length - 1; i += 1) segs.push([points[i], points[i + 1]]);
-    return segs;
+    return chainPaths(el).flatMap((points) => points.slice(1).map((p, i): [Point, Point] => [points[i], p]));
   }
   if (mode === 'center') {
     const c = segStart(el);

@@ -18,6 +18,8 @@ import {
   createOpening,
   createPile,
   createPolyline,
+  createPolygon,
+  createSpline,
   createRamp,
   createRectangle,
   createSlab,
@@ -53,6 +55,7 @@ import {
   CUTTER_OPS,
   filletLines,
   offsetElement,
+  translateElement,
   PICK_FIRST_OPS,
   type EditOp,
   type EditRequest,
@@ -65,6 +68,7 @@ import { blockById, createBlockRef, explodeBlockRef } from '@/lib/editor/blocks'
 import { useLocale } from '@/lib/i18n/locale-context';
 import type { Locale } from '@/lib/i18n/messages';
 import { linearOrientation, paperToWorld } from '@/lib/editor/annotations';
+import { chainControls, chainGeometry, chainPaths, isHostedOpening, isOpeningHost, isStoryId } from '@/lib/editor/plan-geometry';
 
 export type Tool = 'select' | ElementType;
 
@@ -74,6 +78,7 @@ export type ActiveSection =
   | 'draw'
   | 'structure'
   | 'layers'
+  | 'axes'
   | 'blocks'
   | 'catalog'
   | 'calculations'
@@ -123,6 +128,7 @@ export type EditorState = {
   discipline: DisciplineView;
   layers: PlanLayer[];
   activeLayerId: string;
+  activeLevelId: string | null;
   /** Project block library (server rows) plus the definition currently
    *  armed for single-click insertion. */
   blocks: BlockDefinition[];
@@ -145,6 +151,7 @@ export type EditorAction =
   | { type: 'setTool'; tool: Tool }
   | { type: 'setDiscipline'; discipline: DisciplineView }
   | { type: 'setSection'; section: ActiveSection }
+  | { type: 'setActiveLevel'; id: string | null }
   | { type: 'select'; id: string; add: boolean }
   | { type: 'selectMany'; ids: string[] }
   | { type: 'selectBox'; ids: string[] }
@@ -279,6 +286,8 @@ export function applyElementChanges(
 ): ProjectElement {
   let next = { ...el } as ProjectElement;
   if ('properties' in changes && changes.properties) {
+    const level = changes.properties.level_id;
+    if (level != null && !isStoryId(level)) return el;
     next.properties = { ...next.properties, ...changes.properties } as typeof next.properties;
   }
   if (changes.x1 !== undefined) next.x1 = changes.x1;
@@ -304,26 +313,21 @@ export function applyElementChanges(
     next.y2 = next.y1;
     next.length = 2 * Math.PI * radius;
     next.rotation = 0;
-    next.properties = { ...next.properties, radius } as typeof next.properties;
+    next.properties = { ...next.properties, radius, center: { x: next.x1, y: next.y1 } } as typeof next.properties;
     return next;
   }
   if (mode === 'poly') {
     // Translate the whole vertex chain when the stored bbox corners move.
     const dx = (changes.x1 ?? el.x1) - el.x1 || (changes.x2 ?? el.x2) - el.x2;
     const dy = (changes.y1 ?? el.y1) - el.y1 || (changes.y2 ?? el.y2) - el.y2;
-    if (!dx && !dy) {
-      if (changes.properties) next.properties = { ...next.properties } as typeof next.properties;
-      return next;
-    }
-    const points = ((next.properties as { points?: Point[] }).points ?? []).map((p) => ({ x: p.x + dx, y: p.y + dy }));
-    return {
-      ...next,
-      x1: el.x1 + dx,
-      y1: el.y1 + dy,
-      x2: el.x2 + dx,
-      y2: el.y2 + dy,
-      properties: { ...next.properties, points },
-    } as ProjectElement;
+    if (dx || dy) return translateElement(next, dx, dy);
+    const points = chainControls(next);
+    return points.length ? { ...next, ...chainGeometry(points, chainPaths(next)) } : next;
+  }
+  if (next.element_type === 'arc' && changes.properties
+    && ('start_angle_rad' in changes.properties || 'sweep_angle_rad' in changes.properties || 'radius' in changes.properties)) {
+    const props = next.properties;
+    return normalizeElement({ ...next, properties: { ...props, through_point: null } });
   }
   if (mode === 'arc' && (changes.x1 !== undefined || changes.y1 !== undefined || changes.x2 !== undefined || changes.y2 !== undefined)) {
     const arc = next as ArcElement;
@@ -335,9 +339,7 @@ export function applyElementChanges(
     if (isTranslate) {
       const dx = changes.x1! - el.x1;
       const dy = (changes.y1 ?? el.y1) - el.y1;
-      const props = arc.properties;
-      next.properties = { ...props, cx: props.cx + dx, cy: props.cy + dy, mid: { x: props.mid.x + dx, y: props.mid.y + dy } } as typeof next.properties;
-      return next;
+      return translateElement({ ...arc, x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2 }, dx, dy);
     }
     const spec = arcSpecFromPoints(start, arc.properties.mid, end);
     if (!spec) return el;
@@ -454,7 +456,8 @@ function editSnapPoint(state: EditorState, point: Point, exact?: boolean): { poi
 }
 
 function visibleElements(state: EditorState): ProjectElement[] {
-  return state.elements.filter((element) => isElementVisibleInDiscipline(element, state.layers, state.discipline));
+  return state.elements.filter((element) => isElementVisibleInDiscipline(element, state.layers, state.discipline)
+    && (!state.activeLevelId || !element.properties.level_id || element.properties.level_id === state.activeLevelId));
 }
 
 function wallIntersectsVisibleColumn(state: EditorState, start: Point, end: Point): boolean {
@@ -631,6 +634,15 @@ function makeElementFromDraft(draft: DraftState, projectId: string, close = fals
       if (points.length < 2) return null;
       return createPolyline(id, projectId, points, close);
     }
+    case 'spline': {
+      const points = dedupePoints(draft.vertices);
+      return points.length < 2 ? null : createSpline(id, projectId, points, close);
+    }
+    case 'polygon': {
+      const points = dedupePoints(draft.vertices);
+      if (points.length > 1 && pointsEqual(points[0], points[points.length - 1])) points.pop();
+      return points.length < 3 ? null : createPolygon(id, projectId, points);
+    }
     case 'arc': {
       if (draft.vertices.length < 2 || distance(draft.vertices[0], end) < 0.1) return null;
       return createArc(id, projectId, draft.vertices[0], draft.vertices[1], end);
@@ -713,6 +725,9 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     }
     case 'setSection':
       return { ...state, activeSection: action.section };
+    case 'setActiveLevel':
+      if (action.id !== null && !isStoryId(action.id)) return state;
+      return { ...state, activeLevelId: action.id, selectedIds: [], draft: null, edit: null };
     case 'select': {
       if (action.add) {
         const has = state.selectedIds.includes(action.id);
@@ -967,6 +982,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         return { ...state, draft: null };
       }
       const placed = withLayer(created, resolveNewElementLayerId(created.element_type, state.layers, state.activeLayerId));
+      if (state.activeLevelId) placed.properties.level_id = state.activeLevelId;
       // Block insertion stays armed like AutoCAD's INSERT: the preview
       // re-anchors on the next mouse move and every click drops another
       // instance until Escape returns to the select tool.
@@ -1223,10 +1239,18 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         return state;
       }
       const next = applyElementChanges(el, action.changes, state.elements);
+      if (next === el) return state;
+      if (isHostedOpening(next) && next.properties.host_id) {
+        const host = state.elements.find((candidate) => candidate.id === next.properties.host_id && candidate.project_id === el.project_id && isOpeningHost(candidate));
+        if (!host || !isOpeningHost(host)) return state;
+        next.properties = { ...next.properties, host_type: host.element_type };
+      }
       const newStart = { x: next.x1, y: next.y1 };
       const newEnd = { x: next.x2, y: next.y2 };
       let nextElements = replaceInArray(state.elements, action.id, next);
-      nextElements = propagateEndpointChange(nextElements, action.id, oldStart, oldEnd, newStart, newEnd);
+      if (drawModeOf(el.element_type) === 'line' || drawModeOf(el.element_type) === 'point') {
+        nextElements = propagateEndpointChange(nextElements, action.id, oldStart, oldEnd, newStart, newEnd);
+      }
       return {
         ...state,
         elements: nextElements,
@@ -1257,7 +1281,10 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
           .map((el) => el.id),
       );
       if (removable.size === 0) return state;
-      const remaining = state.elements.filter((el) => !removable.has(el.id));
+      const remaining = state.elements.filter((el) => !removable.has(el.id)).map((el) => {
+        if (!isHostedOpening(el) || !el.properties.host_id || !removable.has(el.properties.host_id)) return el;
+        return { ...el, properties: { ...el.properties, host_id: null, host_type: null } } as ProjectElement;
+      });
       return {
         ...state,
         elements: remaining,
@@ -1319,6 +1346,7 @@ const initialState: EditorState = {
   discipline: 'unified',
   layers: ensureLayers(undefined),
   activeLayerId: ensureLayers(undefined)[0].id,
+  activeLevelId: null,
   blocks: [],
   armedBlockId: null,
   dimKind: 'linear',
@@ -1351,6 +1379,7 @@ export function useEditorState(project: Project) {
       setTool: (tool: Tool) => dispatch({ type: 'setTool', tool }),
       setDiscipline: (discipline: DisciplineView) => dispatch({ type: 'setDiscipline', discipline }),
       setSection: (section: ActiveSection) => dispatch({ type: 'setSection', section }),
+      setActiveLevel: (id: string | null) => dispatch({ type: 'setActiveLevel', id }),
       select: (id: string, add: boolean) => dispatch({ type: 'select', id, add }),
       selectMany: (ids: string[]) => dispatch({ type: 'selectMany', ids }),
       selectBox: (ids: string[]) => dispatch({ type: 'selectBox', ids }),

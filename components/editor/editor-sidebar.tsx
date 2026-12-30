@@ -66,6 +66,7 @@ const SECTIONS: { id: ActiveSection; icon: typeof Home }[] = [
   { id: 'draw', icon: Pencil },
   { id: 'structure', icon: Columns3 },
   { id: 'layers', icon: Layers3 },
+  { id: 'axes', icon: Grid3x3 },
   { id: 'blocks', icon: Boxes },
   { id: 'catalog', icon: BookMarked },
   { id: 'calculations', icon: Calculator },
@@ -119,7 +120,9 @@ const TOOL_GROUPS: { id: string; tools: ToolEntry[] }[] = [
     id: 'draw',
     tools: [
       { id: 'line', icon: Minus },
-      { id: 'polyline', icon: Spline },
+      { id: 'polyline', icon: MoveUpRight },
+      { id: 'spline', icon: Spline },
+      { id: 'polygon', icon: SquareDashed },
       { id: 'arc', icon: Rainbow },
       { id: 'circle', icon: Circle },
       { id: 'ellipse', icon: Ellipse },
