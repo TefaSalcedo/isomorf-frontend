@@ -524,8 +524,8 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
         saving={saving}
         readOnly={readOnly}
       />
-      <div className="hidden shrink-0 items-center justify-between gap-4 border-b border-slate-800 bg-slate-950 px-4 py-2 lg:flex">
-        <div role="group" aria-label={t('discipline.label')} className="inline-flex gap-1 rounded-lg border border-slate-700 bg-slate-900 p-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-slate-800 bg-slate-950 px-3 py-2 lg:px-4">
+        <div role="group" aria-label={t('discipline.label')} className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-700 bg-slate-900 p-1">
           {DISCIPLINE_VIEWS.map((view) => (
             <button
               key={view}
@@ -533,7 +533,7 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
               aria-pressed={state.discipline === view}
               data-testid={`discipline-${view}`}
               onClick={() => actions.setDiscipline(view)}
-              className="rounded-md px-3 py-1.5 text-sm font-semibold text-slate-300 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-cyan-400 aria-pressed:bg-violet-500/20 aria-pressed:text-violet-200"
+              className="rounded-md px-2 py-1.5 text-sm font-semibold text-slate-300 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-cyan-400 aria-pressed:bg-violet-500/20 aria-pressed:text-violet-200 sm:px-3"
             >
               {t(`discipline.views.${view}`)}
             </button>

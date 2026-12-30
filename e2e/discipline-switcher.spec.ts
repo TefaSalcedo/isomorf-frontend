@@ -103,4 +103,17 @@ test('coordinates the same model in all disciplines in 2D and 3D', async ({ page
   await expect(page.getByText(/Guardado · v/)).toBeVisible();
   await architecture.click();
   await expect(plan.getByRole('status')).toHaveText(/^5 elementos,/);
+
+  await command('clean mode');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(switcher).toBeVisible();
+  await structure.click();
+  await expect(structure).toHaveAttribute('aria-pressed', 'true');
+  await expect(plan.getByRole('status')).toHaveText(/^7 elementos,/);
+  await unified.click();
+  await expect(unified).toHaveAttribute('aria-pressed', 'true');
+  await expect(plan.getByRole('status')).toHaveText(/^9 elementos,/);
+  if (screenshotDir) {
+    await page.screenshot({ path: join(screenshotDir, '2d-unified-mobile.png') });
+  }
 });
