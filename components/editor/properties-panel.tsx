@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { ConcreteFields, concreteFieldsFor } from './concrete-fields';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { CatalogData } from '@/lib/editor/catalog';
 import {
@@ -209,6 +210,12 @@ function SingleInspector({
         <Section title={t('sections.geometry')} defaultOpen>
           <GeometryFields element={el} setProp={setProp} onUpdate={onUpdate} />
         </Section>
+
+        {concreteFieldsFor(el.element_type) && (
+          <Section title={t('concrete.title')} defaultOpen>
+            <ConcreteFields key={el.id} element={el} onChange={setProp} />
+          </Section>
+        )}
 
         <Section title={t('sections.material')}>
           <CatalogSelect
@@ -421,6 +428,13 @@ function GeometryFields({
           <NumberInput label={t('depth')} value={num('depth', 0.4)} onChange={(v) => setProp({ depth: v })} />
           <NumberInput label={t('topElevation')} value={num('top_elevation')} onChange={(v) => setProp({ top_elevation: v })} />
           <NumberInput label={t('soilCapacity')} value={num('soil_capacity_kpa')} onChange={(v) => setProp({ soil_capacity_kpa: v })} step={10} />
+        </>
+      );
+    case 'mat_foundation':
+      return (
+        <>
+          <NumberInput label={t('depth')} value={num('depth', 0.5)} onChange={(v) => setProp({ depth: v })} />
+          <NumberInput label={t('topElevation')} value={num('top_elevation')} onChange={(v) => setProp({ top_elevation: v })} />
         </>
       );
     case 'stair':
@@ -651,6 +665,7 @@ const SHARED_KEYS: Partial<Record<ProjectElement['element_type'], string[]>> = {
   pile: ['diameter', 'pile_length', 'top_elevation', 'capacity_kn'],
   slab: ['thickness', 'top_elevation'],
   footing: ['depth', 'top_elevation', 'soil_capacity_kpa'],
+  mat_foundation: ['depth', 'top_elevation'],
   stair: ['step_count', 'tread', 'riser', 'base_elevation'],
   ramp: ['slope_percent', 'thickness', 'base_elevation'],
   door: ['width', 'height'],

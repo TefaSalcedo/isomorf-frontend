@@ -1,9 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { createColumn } from '@/lib/editor/elements';
+import { createColumn, createJoist, createMatFoundation, createSlab, createStair, createWall } from '@/lib/editor/elements';
 import type { ProjectElement } from '@/types/project';
 import { applyElementChanges } from './use-editor-state';
 
 describe('applyElementChanges', () => {
+  const start = { x: 0, y: 0 };
+  const end = { x: 400, y: 200 };
+  it.each([
+    [createStair, 'num_steps', 'step_count', 16, 16, 18, 18],
+    [createStair, 'riser_c', 'riser', 180, 0.18, 0.2, 200],
+    [createStair, 'tread_h', 'tread', 250, 0.25, 0.3, 300],
+    [createWall, 'thickness_tw', 'thickness', 200, 0.2, 0.3, 300],
+    [createJoist, 'width_bw', 'width', 200, 0.2, 0.3, 300],
+    [createSlab, 'thickness_h', 'thickness', 200, 0.2, 0.3, 300],
+  ] as const)('synchronizes %s dimensions (%s ↔ %s)', (create, contract, geometry, value, converted, geometryEdit, contractEdit) => {
+    const el = create('element', 'project', start, end);
+    const patch = (element: ProjectElement, properties: Record<string, unknown>) =>
+      applyElementChanges(element, { properties } as Partial<ProjectElement>, [element]);
+    expect(patch(el, { [geometry]: geometryEdit }).properties).not.toHaveProperty(contract);
+    const updated = patch(el, { [contract]: value });
+    expect(updated.properties).toMatchObject({ [contract]: value, [geometry]: converted });
+    expect(patch(updated, { [geometry]: geometryEdit }).properties)
+      .toMatchObject({ [contract]: contractEdit, [geometry]: geometryEdit });
+    expect(patch(updated, { [contract]: undefined }).properties)
+      .toMatchObject({ [contract]: undefined, [geometry]: converted });
+    expect(patch(updated, { [geometry]: 0 }).properties).toMatchObject({ [contract]: undefined });
+  });
+
+  it('does not resize the drawn footprint when editing mat thickness or structural stair width', () => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 400, y: 200 };
+    const mat = createMatFoundation('mat', 'project-1', start, end);
+    const stair = createStair('stair', 'project-1', start, end);
+    expect(applyElementChanges(mat, { properties: { ...mat.properties, depth: 0.7 } }, [mat]))
+      .toMatchObject({ x2: 400, y2: 200, properties: { depth: 0.7 } });
+    expect(applyElementChanges(stair, { properties: { ...stair.properties, width: 2000 } }, [stair]))
+      .toMatchObject({ x2: 400, y2: 200, properties: { width: 2000 } });
+  });
+
   it('preserves text rotation when its position changes and retains column behavior', () => {
     const text = {
       id: 'text-1',

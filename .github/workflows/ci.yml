@@ -59,6 +59,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: TefaSalcedo/isomorf-backend
+          # Increment 2 (backend PR #12); remove the pin once main provides this contract.
+          ref: 9ca26884dae2548e15c5865caaa37acc05242606
           path: backend
 
       - uses: pnpm/action-setup@v4

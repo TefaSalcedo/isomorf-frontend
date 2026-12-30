@@ -88,6 +88,24 @@ describe('team endpoints', () => {
   });
 });
 
+describe('load case endpoints', () => {
+  it('sends signed project-scoped updates and handles a 204 delete', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(200, { id: 'c1', name: 'Wind' }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api.updateLoadCase('p1', 'c1', { name: 'Wind' })).resolves.toMatchObject({ name: 'Wind' });
+    await expect(api.deleteLoadCase('p1', 'c1')).resolves.toBeUndefined();
+    const route = expect.stringMatching(/\/api\/projects\/p1\/load-cases\/c1$/);
+    expect(fetchMock).toHaveBeenNthCalledWith(1, route, expect.objectContaining({ method: 'PUT', body: '{"name":"Wind"}' }));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, route, expect.objectContaining({ method: 'DELETE' }));
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init.headers).get('X-Device-Key-Id')).toBe('dev-1');
+    }
+  });
+});
+
 describe('analysis endpoints', () => {
   it('uses the project analysis routes and signs the persisted run', async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(200, {})));

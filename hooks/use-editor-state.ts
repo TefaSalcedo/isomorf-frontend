@@ -10,6 +10,7 @@ import {
   createDoor,
   createEllipse,
   createFooting,
+  createMatFoundation,
   createGradeBeam,
   createHatch,
   createJoist,
@@ -271,6 +272,30 @@ function wallNeedsJoinRecompute(
   return false;
 }
 
+const concreteDimensions: Partial<Record<ElementType, readonly (readonly [contract: string, geometry: string, scale: number, minimum: number])[]>> = {
+  stair: [['num_steps', 'step_count', 1, 1], ['riser_c', 'riser', 1000, 0], ['tread_h', 'tread', 1000, 0]],
+  wall: [['thickness_tw', 'thickness', 1000, 100]],
+  joist: [['width_bw', 'width', 1000, 100]],
+  slab: [['thickness_h', 'thickness', 1000, 0]],
+};
+
+function syncConcreteDimensions(element: ProjectElement, patch: Record<string, unknown>) {
+  const properties = { ...element.properties, ...patch } as Record<string, unknown>;
+  for (const [contract, geometry, scale, minimum] of concreteDimensions[element.element_type] ?? []) {
+    const contractValue = patch[contract];
+    const geometryValue = patch[geometry];
+    if (typeof contractValue === 'number') {
+      properties[geometry] = contractValue / scale;
+    } else if (!Object.hasOwn(patch, contract) && typeof properties[contract] === 'number' && typeof geometryValue === 'number') {
+      const converted = geometryValue * scale;
+      properties[contract] = converted > 0 && converted >= minimum && (contract !== 'num_steps' || Number.isInteger(converted))
+        ? converted
+        : undefined;
+    }
+  }
+  return properties;
+}
+
 export function applyElementChanges(
   el: ProjectElement,
   changes: Partial<ProjectElement>,
@@ -278,7 +303,7 @@ export function applyElementChanges(
 ): ProjectElement {
   let next = { ...el } as ProjectElement;
   if ('properties' in changes && changes.properties) {
-    next.properties = { ...next.properties, ...changes.properties } as typeof next.properties;
+    next.properties = syncConcreteDimensions(el, changes.properties) as typeof next.properties;
   }
   if (changes.x1 !== undefined) next.x1 = changes.x1;
   if (changes.y1 !== undefined) next.y1 = changes.y1;
@@ -384,8 +409,8 @@ export function applyElementChanges(
     }
   }
   if (mode === 'rect' && changes.properties) {
-    const widthM = (changes.properties as Record<string, unknown>).width;
-    const depthM = (changes.properties as Record<string, unknown>).depth;
+    const widthM = next.element_type !== 'stair' ? (changes.properties as Record<string, unknown>).width : undefined;
+    const depthM = next.element_type !== 'mat_foundation' ? (changes.properties as Record<string, unknown>).depth : undefined;
     if (typeof widthM === 'number' || typeof depthM === 'number') {
       const size = Math.abs(next.x2 - next.x1);
       const depth = Math.abs(next.y2 - next.y1);
@@ -615,6 +640,8 @@ function makeElementFromDraft(draft: DraftState, projectId: string, close = fals
       return createSlab(id, projectId, start, end);
     case 'footing':
       return createFooting(id, projectId, start, end);
+    case 'mat_foundation':
+      return createMatFoundation(id, projectId, start, end);
     case 'stair':
       return createStair(id, projectId, start, end);
     case 'ramp':

@@ -8,6 +8,7 @@ export type ElementType =
   | 'beam'
   | 'slab'
   | 'footing'
+  | 'mat_foundation'
   | 'stair'
   | 'ramp'
   | 'opening'
@@ -168,7 +169,46 @@ export type TaggedProperties = {
   tag?: string;
 };
 
-export type WallProperties = LayeredProperties & TaggedProperties & {
+export type ConcreteCommonProperties = {
+  cover_mm?: number | null;
+  cracked_inertia_factor?: number | null;
+  fc_mpa?: number | null;
+  fy_mpa?: number | null;
+};
+
+export type FoundationCommonProperties = ConcreteCommonProperties & {
+  foundation_subtype?: 'isolated_footing' | 'combined_footing' | 'strip_footing' | 'tie_beam' | 'mat_foundation' | 'pile_cap' | null;
+  bx?: number | null;
+  by?: number | null;
+  b1?: number | null;
+  b2?: number | null;
+  width_b?: number | null;
+  length_l?: number | null;
+  height_h?: number | null;
+  depth_df?: number | null;
+  eccentricity?: Record<string, number> | null;
+  pedestal?: Record<string, number> | null;
+  combined_shape?: 'rectangular' | 'trapezoidal' | null;
+  column_ids?: string[] | null;
+  subgrade_modulus_ks?: number | null;
+  q_adm?: number | null;
+  q_ult?: number | null;
+  water_table_depth?: number | null;
+  soil_unit_weight?: number | null;
+  piles?: Record<string, unknown>[] | null;
+  contour?: Record<string, unknown> | null;
+};
+
+export type WallProperties = LayeredProperties & TaggedProperties & ConcreteCommonProperties & {
+  thickness_tw?: number | null;
+  height_hw?: number | null;
+  length_lw?: number | null;
+  alignment?: 'center' | 'left' | 'right' | null;
+  boundary_elements?: Record<string, unknown> | null;
+  coupling_beams?: Record<string, unknown>[] | null;
+  openings?: Record<string, unknown>[] | null;
+  pier_label?: string | null;
+  spandrel_label?: string | null;
   height: number;
   thickness: number;
   wall_type?: 'bearing' | 'shear' | 'partition' | 'masonry';
@@ -256,7 +296,23 @@ export type DesignableProperties = {
   design_memory?: DesignMemory;
 };
 
-export type ColumnProperties = LayeredProperties & TaggedProperties & DesignableProperties & {
+export type ColumnProperties = LayeredProperties & TaggedProperties & DesignableProperties & ConcreteCommonProperties & {
+  section_type?: 'rectangular' | 'circular' | 'L' | 'T' | 'polygon' | null;
+  width_b?: number | null;
+  depth_h?: number | null;
+  diameter_d?: number | null;
+  flange_width_bf?: number | null;
+  flange_thickness_hf?: number | null;
+  web_thickness_bw?: number | null;
+  polygon_points?: Record<string, number>[] | null;
+  base_point?: Record<string, number> | null;
+  top_point?: Record<string, number> | null;
+  rotation_deg?: number | null;
+  insertion_point?: string | null;
+  unbraced_length_lu?: number | null;
+  effective_length_k?: Record<string, number> | null;
+  base_fixity?: 'fixed' | 'pinned' | 'free' | null;
+  top_fixity?: 'fixed' | 'pinned' | 'free' | null;
   shape?: 'rectangular' | 'circular';
   width: number;
   depth: number;
@@ -273,7 +329,20 @@ export type ColumnElement = BaseElement & {
   properties: ColumnProperties;
 };
 
-export type BeamProperties = LayeredProperties & TaggedProperties & DesignableProperties & {
+export type BeamProperties = LayeredProperties & TaggedProperties & DesignableProperties & ConcreteCommonProperties & {
+  section_type?: 'rectangular' | 'T' | 'L' | null;
+  elevation_type?: 'dropped' | 'embedded' | 'inverted' | null;
+  width_b?: number | null;
+  width_bw?: number | null;
+  height_h?: number | null;
+  flange_width_bf?: number | null;
+  flange_thickness_hf?: number | null;
+  flange_side?: 'left' | 'right' | 'both' | null;
+  cardinal_point?: string | null;
+  eccentricity?: Record<string, number> | null;
+  effective_flange_width?: number | null;
+  rigid_zone_factor?: number | null;
+  end_releases?: Record<string, boolean> | null;
   width: number;
   height: number;
   length: number;
@@ -287,7 +356,12 @@ export type BeamElement = BaseElement & {
   properties: BeamProperties;
 };
 
-export type JoistProperties = LayeredProperties & TaggedProperties & {
+export type JoistProperties = LayeredProperties & TaggedProperties & ConcreteCommonProperties & {
+  width_bw?: number | null;
+  height_h?: number | null;
+  clear_spacing_sn?: number | null;
+  direction_angle?: number | null;
+  bridging_ribs?: Record<string, unknown> | Record<string, unknown>[] | null;
   width: number;
   height: number;
   spacing: number;
@@ -299,7 +373,7 @@ export type JoistElement = BaseElement & {
   properties: JoistProperties;
 };
 
-export type GradeBeamProperties = LayeredProperties & TaggedProperties & DesignableProperties & {
+export type GradeBeamProperties = LayeredProperties & TaggedProperties & DesignableProperties & FoundationCommonProperties & {
   width: number;
   height: number;
   top_elevation?: number;
@@ -322,7 +396,22 @@ export type BraceElement = BaseElement & {
   properties: BraceProperties;
 };
 
-export type SlabProperties = LayeredProperties & TaggedProperties & {
+export type SlabProperties = LayeredProperties & TaggedProperties & ConcreteCommonProperties & {
+  slab_subtype?: 'solid_one_way' | 'solid_two_way' | 'ribbed_one_way' | 'waffle_two_way' | null;
+  thickness_h?: number | null;
+  span_direction?: 'one_way' | 'two_way' | null;
+  span_angle_deg?: number | null;
+  vertical_alignment?: 'top_flush' | 'center' | 'bottom_flush' | 'z_offset' | null;
+  z_offset?: number | null;
+  diaphragm_type?: 'rigid' | 'semi_rigid' | 'flexible' | 'none' | null;
+  edge_releases?: ('continuous' | 'pinned' | 'free') | Record<string, string> | null;
+  contour?: Record<string, unknown> | null;
+  top_slab_thickness?: number | null;
+  bottom_slab_thickness?: number | null;
+  filler_type?: 'eps_polystyrene' | 'removable_formwork' | 'clay_block' | 'void' | null;
+  filler_unit_weight?: number | null;
+  drop_panels?: Record<string, unknown>[] | null;
+  solid_zones?: Record<string, unknown>[] | null;
   thickness: number;
   slab_type: 'solid' | 'waffle' | 'ribbed' | 'mat';
   /** Elevation of the slab top surface, in meters. */
@@ -335,7 +424,7 @@ export type SlabElement = BaseElement & {
   properties: SlabProperties;
 };
 
-export type FootingProperties = LayeredProperties & TaggedProperties & {
+export type FootingProperties = LayeredProperties & TaggedProperties & FoundationCommonProperties & {
   /** Footing thickness (vertical dimension), in meters. */
   depth: number;
   /** Elevation of the footing top, in meters. */
@@ -348,7 +437,26 @@ export type FootingElement = BaseElement & {
   properties: FootingProperties;
 };
 
-export type StairProperties = LayeredProperties & TaggedProperties & {
+export type MatFoundationProperties = LayeredProperties & TaggedProperties & FoundationCommonProperties & {
+  depth: number;
+  top_elevation: number;
+};
+
+export type MatFoundationElement = BaseElement & {
+  element_type: 'mat_foundation';
+  properties: MatFoundationProperties;
+};
+
+export type StairProperties = LayeredProperties & TaggedProperties & ConcreteCommonProperties & {
+  stair_subtype?: 'straight_single' | 'u_shaped_two_flight' | 'l_shaped' | 'curved_helical' | null;
+  width?: number | null;
+  riser_c?: number | null;
+  tread_h?: number | null;
+  num_steps?: number | null;
+  throat_thickness_tg?: number | null;
+  landings?: Record<string, unknown>[] | null;
+  flights?: Record<string, unknown>[] | null;
+  support_condition?: 'longitudinal_beams' | 'transverse_wall' | 'isolated_seismic_joint' | null;
   step_count: number;
   tread: number;
   riser: number;
@@ -382,7 +490,7 @@ export type OpeningElement = BaseElement & {
   properties: OpeningProperties;
 };
 
-export type PileProperties = LayeredProperties & TaggedProperties & {
+export type PileProperties = LayeredProperties & TaggedProperties & FoundationCommonProperties & {
   diameter: number;
   /** Pile length below its top elevation, in meters. */
   pile_length: number;
@@ -549,6 +657,7 @@ export type ProjectElement =
   | PileElement
   | SlabElement
   | FootingElement
+  | MatFoundationElement
   | StairElement
   | RampElement
   | OpeningElement

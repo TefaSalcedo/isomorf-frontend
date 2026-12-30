@@ -94,6 +94,7 @@ const TOOL_GROUPS: { id: string; tools: ToolEntry[] }[] = [
     id: 'foundation',
     tools: [
       { id: 'footing', icon: Box },
+      { id: 'mat_foundation', icon: Layers3 },
       { id: 'pile', icon: ArrowDownToLine },
     ],
   },
@@ -159,13 +160,18 @@ const MODIFY_TOOLS: { op: EditOp; icon: typeof Move; alias: string }[] = [
 
 const LOAD_TOOLS: { type: LoadType; icon: typeof ArrowDown; className: string }[] = [
   { type: 'dead', icon: ArrowDown, className: 'bg-slate-800 text-slate-300' },
+  { type: 'superimposed_dead', icon: Layers3, className: 'bg-slate-800 text-slate-300' },
   { type: 'live', icon: ArrowDown, className: 'bg-blue-950 text-blue-400' },
+  { type: 'roof_live', icon: ArrowDownToLine, className: 'bg-blue-950 text-blue-400' },
   { type: 'point', icon: Circle, className: 'bg-red-950 text-red-400' },
   { type: 'distributed', icon: MoveUpRight, className: 'bg-orange-950 text-orange-400' },
+  { type: 'surface', icon: LayoutTemplate, className: 'bg-violet-950 text-violet-400' },
   { type: 'wind', icon: Wind, className: 'bg-cyan-950 text-cyan-400' },
   { type: 'snow', icon: Snowflake, className: 'bg-slate-800 text-slate-400' },
+  { type: 'hail', icon: Snowflake, className: 'bg-slate-800 text-slate-400' },
   { type: 'seismic', icon: Zap, className: 'bg-violet-950 text-violet-400' },
   { type: 'self_weight', icon: CircleDot, className: 'bg-emerald-950 text-emerald-400' },
+  { type: 'earth_pressure', icon: Layers3, className: 'bg-orange-950 text-orange-400' },
 ];
 
 export function EditorSidebar({
