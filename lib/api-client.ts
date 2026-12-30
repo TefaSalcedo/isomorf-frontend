@@ -3,6 +3,7 @@ import type { DeviceSession, User } from '@/types/auth';
 import type { Folder } from '@/types/folder';
 import type { InvitePreview, ProjectShare, Team, TeamDetail, TeamInviteCreated, TeamMember, TeamRole } from '@/types/team';
 import type { ElementLoad, LoadCase } from '@/types/structural-load';
+import type { ProjectSeismic, SeismicDesignConfig, SeismicEvaluation } from '@/types/seismic';
 import type { BlockCreatePayload, BlockDefinition, CatalogPresets, DesignSettings, DocumentState, ElementType, HistoryResponse, Material, Project, ProjectElement, Section, SectionShape, MaterialCategory } from '@/types/project';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
@@ -75,6 +76,13 @@ export const api = {
   deleteLoad: (projectId: string, loadId: string) => request<void>(`/api/projects/${projectId}/loads/${loadId}`, { method: 'DELETE' }, true),
   createProject: (payload: { name: string; description: string }) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(payload) }, true),
   updateProject: (id: string, payload: Partial<{ name: string; description: string; design_settings: DesignSettings }>) => request<Project>(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
+  getSeismicCatalog: (signal?: AbortSignal) => request<unknown>('/api/seismic/catalog', { signal }),
+  evaluateSeismic: (config: SeismicDesignConfig, signal?: AbortSignal) =>
+    request<SeismicEvaluation>('/api/seismic/evaluate', { method: 'POST', body: JSON.stringify(config), signal }),
+  getProjectSeismic: (projectId: string, signal?: AbortSignal) =>
+    request<ProjectSeismic>(`/api/projects/${projectId}/seismic`, { signal }),
+  updateProjectSeismic: (projectId: string, config: SeismicDesignConfig) =>
+    request<ProjectSeismic>(`/api/projects/${projectId}/seismic`, { method: 'PUT', body: JSON.stringify(config) }, true),
   elements: (id: string) => request<ProjectElement[]>(`/api/projects/${id}/elements`),
   createElement: (projectId: string, payload: ElementPayload) => request<ProjectElement>(`/api/projects/${projectId}/elements`, { method: 'POST', body: JSON.stringify(payload) }, true),
   updateElement: (projectId: string, id: string, payload: Omit<ElementPayload, 'id'>) => request<ProjectElement>(`/api/projects/${projectId}/elements/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),

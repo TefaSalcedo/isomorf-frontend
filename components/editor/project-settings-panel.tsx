@@ -1,8 +1,11 @@
 'use client';
 
+import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
+import { RegulatoryPanel } from '@/components/editor/regulatory-panel';
 import type { DesignSettings, DimStyle } from '@/types/project';
 import { clampPrecision } from '@/lib/editor/annotations';
+import { applyRegulatoryToDesignSettings, resolveRegulatorySettings } from '@/lib/engineering/regulatory';
 
 export function ProjectSettingsPanel({
   settings,
@@ -16,6 +19,7 @@ export function ProjectSettingsPanel({
   readOnly?: boolean;
 }) {
   const t = useTranslations('editor.panels.settings');
+  const seismic = useMemo(() => resolveRegulatorySettings(settings), [settings]);
   const annotationStyles = settings.dim_styles ?? [];
   const activeStyle = annotationStyles.find((style) => style.id === settings.active_dim_style_id) ?? annotationStyles[0];
   const updateStyle = (patch: Partial<DimStyle>) => {
@@ -26,6 +30,9 @@ export function ProjectSettingsPanel({
     <div className="h-full overflow-y-auto p-5">
       <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{t('title')}</p>
       <fieldset disabled={readOnly} className="mt-5 min-w-0 space-y-4 border-0 p-0 disabled:opacity-60">
+        <RegulatoryPanel config={seismic} onChange={(config) => {
+          if (config !== seismic) onChange(applyRegulatoryToDesignSettings(settings, config));
+        }} />
         <SelectField
           label={t('displayUnit')}
           value={settings.unit ?? 'm'}
@@ -34,11 +41,6 @@ export function ProjectSettingsPanel({
             { value: 'ft', label: t('feet') },
           ]}
           onChange={(v) => onChange({ ...settings, unit: v as 'm' | 'ft' })}
-        />
-        <TextField
-          label={t('seismicZone')}
-          value={settings.seismic_zone ?? ''}
-          onChange={(v) => onChange({ ...settings, seismic_zone: v })}
         />
         <TextField
           label={t('hailZone')}
@@ -50,22 +52,7 @@ export function ProjectSettingsPanel({
           value={settings.wind_zone ?? ''}
           onChange={(v) => onChange({ ...settings, wind_zone: v })}
         />
-        <TextField
-          label={t('buildingCode')}
-          value={settings.building_code ?? ''}
-          onChange={(v) => onChange({ ...settings, building_code: v })}
-        />
         <p className="text-sm font-medium text-slate-100">{t('materialConstants')}</p>
-        <NumberField
-          label={t('compressiveStrength')}
-          value={settings.material?.compressive_strength}
-          onChange={(v) =>
-            onChange({
-              ...settings,
-              material: { ...settings.material, compressive_strength: v },
-            })
-          }
-        />
         <NumberField
           label={t('density')}
           value={settings.material?.density}
