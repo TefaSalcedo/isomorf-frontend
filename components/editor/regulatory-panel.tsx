@@ -46,7 +46,9 @@ export function RegulatoryPanel({ config, onChange }: {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       void api.evaluateSeismic(config, controller.signal).then((result) => {
-        if (!controller.signal.aborted && result?.design_code === config.design_code) setRemote({ config, evaluation: result });
+        if (!controller.signal.aborted && result?.evaluation?.design_code === config.design_code) {
+          setRemote({ config, evaluation: result.evaluation });
+        }
       }).catch(() => undefined);
     }, 250);
     return () => {
@@ -117,7 +119,7 @@ export function RegulatoryPanel({ config, onChange }: {
               {nsr ? <>
                 <label className="col-span-2 text-xs text-slate-300">
                   {t('city')}
-                  <input list={cityListId} autoComplete="off" className={inputClass} value={cityDraft ?? config.city ?? ''}
+                  <input list={cityListId} autoComplete="off" maxLength={120} className={inputClass} value={cityDraft ?? config.city ?? ''}
                     onChange={(event) => { setCityDraft(event.target.value); applyCity(event.target.value, false); }}
                     onBlur={(event) => { applyCity(event.target.value, true); setCityDraft(null); }} />
                   <datalist id={cityListId}>
@@ -126,7 +128,7 @@ export function RegulatoryPanel({ config, onChange }: {
                 </label>
                 <label className="col-span-2 text-xs text-slate-300">
                   {t('department')}
-                  <input className={inputClass} value={config.department ?? ''}
+                  <input maxLength={120} className={inputClass} value={config.department ?? ''}
                     onChange={(event) => update({ department: event.target.value || null })} />
                 </label>
                 <NumberField label="Aa" value={config.aa} min={.05} max={.5} onChange={(aa) => { if (aa !== null) update({ aa }); }} />
@@ -135,9 +137,9 @@ export function RegulatoryPanel({ config, onChange }: {
                   optionLabel={(profile) => t(`profiles.${profile}`)} onChange={(soil_profile) => update({ soil_profile })} />
                 <SelectField label={t('useGroup')} options={USE_GROUPS} value={config.use_group} onChange={(use_group) => update({ use_group })} />
               </> : <>
-                <NumberField label="SDS (g)" value={config.sds} min={0} exclusive onChange={(sds) => update({ sds })} />
-                <NumberField label="SD1 (g)" value={config.sd1} min={0} exclusive onChange={(sd1) => update({ sd1 })} />
-                <NumberField label="TL (s)" value={config.tl_asce} min={0} exclusive onChange={(tl_asce) => update({ tl_asce })} />
+                <NumberField label="SDS (g)" value={config.sds} min={0} max={5} exclusive onChange={(sds) => update({ sds })} />
+                <NumberField label="SD1 (g)" value={config.sd1} min={0} max={5} exclusive onChange={(sd1) => update({ sd1 })} />
+                <NumberField label="TL (s)" value={config.tl_asce} min={0} max={30} exclusive onChange={(tl_asce) => update({ tl_asce })} />
                 <SelectField label={t('sdc')} options={SOIL_PROFILES} value={config.sdc} onChange={(sdc) => update({ sdc })} />
                 <SelectField label={t('siteClass')} options={SITE_CLASSES} value={config.site_class} onChange={(site_class) => update({ site_class })} />
                 <SelectField label={t('riskCategory')} options={USE_GROUPS} value={config.risk_category} onChange={(risk_category) => update({ risk_category })} />
@@ -152,8 +154,8 @@ export function RegulatoryPanel({ config, onChange }: {
             {nsr && <details className="space-y-2 text-xs text-slate-300">
               <summary className="cursor-pointer hover:text-cyan-200">{t('microzone')}</summary>
               <div className={gridClass}>
-                <NumberField label={t('faOverride')} value={config.fa_override} min={0} exclusive onChange={(fa_override) => update({ fa_override })} />
-                <NumberField label={t('fvOverride')} value={config.fv_override} min={0} exclusive onChange={(fv_override) => update({ fv_override })} />
+                <NumberField label={t('faOverride')} value={config.fa_override} min={0} max={5} exclusive onChange={(fa_override) => update({ fa_override })} />
+                <NumberField label={t('fvOverride')} value={config.fv_override} min={0} max={5} exclusive onChange={(fv_override) => update({ fv_override })} />
               </div>
             </details>}
             <p className="text-[11px] leading-relaxed text-slate-400">{t(nsr ? 'nsrLocationNote' : 'asceLocationNote')}</p>

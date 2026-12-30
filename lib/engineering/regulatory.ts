@@ -36,18 +36,20 @@ const cityRows: readonly (readonly [string, string, number, number])[] = [
 ];
 export const COLOMBIA_CITIES = cityRows.map(([city, department, aa, av]) => ({ city, department, aa, av }));
 
-export function findColombianCity(value: string, cities: readonly SeismicCity[] = COLOMBIA_CITIES) {
+type CityPreset = Pick<SeismicCity, 'city' | 'department' | 'aa' | 'av'>;
+
+export function findColombianCity(value: string, cities: readonly CityPreset[] = COLOMBIA_CITIES) {
   return cities.find(({ city }) => city.localeCompare(value.trim(), 'es', { sensitivity: 'base' }) === 0);
 }
 
-export function readSeismicCities(catalog: unknown): SeismicCity[] | undefined {
+export function readSeismicCities(catalog: unknown): CityPreset[] | undefined {
   if (!catalog || typeof catalog !== 'object' || !('cities' in catalog) || !Array.isArray(catalog.cities)) return;
-  const cities = catalog.cities.filter((row): row is SeismicCity => (
+  const cities = catalog.cities.filter((row): row is CityPreset => (
     row && typeof row.city === 'string' && typeof row.department === 'string' &&
     Number.isFinite(row.aa) && row.aa >= .05 && row.aa <= .5 &&
     Number.isFinite(row.av) && row.av >= .05 && row.av <= .5
   ));
-  return cities.length ? cities : undefined;
+  return cities.length ? cities.map(({ city, department, aa, av }) => ({ city, department, aa, av })) : undefined;
 }
 
 export function seismicZone(aa: number, av: number): SeismicZone {
@@ -164,7 +166,7 @@ export function applyRegulatoryToDesignSettings(
     ...settings,
     seismic: config,
     building_code: config.design_code,
-    seismic_zone: evaluation.seismic_zone ?? (evaluation.sdc ? `SDC ${evaluation.sdc}` : ''),
+    seismic_zone: evaluation.seismic_zone ?? evaluation.sdc ?? '',
     material: { ...settings.material, compressive_strength: config.fc_mpa },
   };
 }
@@ -247,7 +249,7 @@ export function evaluateSeismicLocal(config: SeismicDesignConfig): SeismicEvalua
     design_code: config.design_code,
     edition: nsr ? 'NSR-10 · Decreto 926/2010' : 'ASCE 7-22 / ACI 318-19',
     seismic_zone: nsr ? zone : null, sdc: nsr ? null : config.sdc,
-    importance_factor: importance, fa, fv, r0, phi_p: pp, phi_a: pa, phi_r: pr,
+    importance_factor: importance, fa, fv, r0, phi_p: nsr ? pp : null, phi_a: nsr ? pa : null, phi_r: nsr ? pr : null,
     r_effective, r_floor_applied, omega_0: nsr ? nsrSystem.omega : asceSystem.omega, cd: nsr ? null : asceSystem.cd[level],
     spectrum,
     guardrails: { is_blocked: blocking_errors.length > 0, blocking_errors, warnings },

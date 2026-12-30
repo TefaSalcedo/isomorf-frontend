@@ -20,7 +20,9 @@ test('previews NSR-10 and ASCE 7 spectra, shows guardrails and reloads saved sei
   await page.route('**/api/seismic/evaluate', (route) => {
     const config = route.request().postDataJSON() as SeismicDesignConfig;
     if (config.design_code === 'ASCE 7 / ACI 318' && config.sds !== null && config.sd1 !== null && config.tl_asce !== null) {
-      return route.fulfill({ headers: cors, json: { ...evaluateSeismicLocal(config), edition: 'ASCE 7-22 / ACI 318-19 (API)' } });
+      return route.fulfill({ headers: cors, json: {
+        config, evaluation: { ...evaluateSeismicLocal(config), edition: 'ASCE 7-22 / ACI 318-19 (API)' },
+      } });
     }
     return route.fulfill({ status: 404, headers: cors });
   });

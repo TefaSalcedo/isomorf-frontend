@@ -22,7 +22,7 @@ describe('city and soil inputs', () => {
 
   it('accepts valid catalog rows and falls back for absent or malformed data', () => {
     const [bogota] = COLOMBIA_CITIES;
-    expect(readSeismicCities({ cities: [bogota, { ...bogota, aa: .8 }, null] })).toEqual([bogota]);
+    expect(readSeismicCities({ cities: [{ ...bogota, seismic_zone: 'Intermedia', note: null }, { ...bogota, aa: .8 }, null] })).toEqual([bogota]);
     expect(readSeismicCities({ cities: [] })).toBeUndefined();
     expect(readSeismicCities(null)).toBeUndefined();
     expect(readSeismicCities({ cities: 'invalid' })).toBeUndefined();
@@ -58,7 +58,7 @@ describe('elastic spectrum and structural factors', () => {
   });
 
   it('uses the ASCE ramp, plateau and independent spectrum inputs', () => {
-    const { spectrum, importance_factor, r0, r_effective, cd, omega_0 } = evaluate({ ...asce, risk_category: 'IV', redundancy_rho: 1.3 });
+    const { spectrum, importance_factor, r0, r_effective, cd, omega_0, phi_p, phi_a, phi_r } = evaluate({ ...asce, risk_category: 'IV', redundancy_rho: 1.3 });
     expect(spectrum.t0).toBeCloseTo(.096);
     expect(spectrum.tc_or_ts).toBeCloseTo(.48);
     expect(spectrumAt(spectrum, 0)).toBeCloseTo(.3);
@@ -67,6 +67,7 @@ describe('elastic spectrum and structural factors', () => {
     expect(spectrumAt(spectrum, 1)).toBeCloseTo(.36, 3);
     expect(spectrumAt(spectrum, 8.5)).toBeCloseTo(.36 * 8 / 8.5 ** 2, 4);
     expect([importance_factor, r0, r_effective, cd, omega_0]).toEqual([1.5, 8, 8, 5.5, 3]);
+    expect([phi_p, phi_a, phi_r]).toEqual([null, null, null]);
   });
 
   it('takes the governing irregularity in each direction and applies the R floor', () => {
@@ -131,7 +132,7 @@ describe('wire configuration and backward compatibility', () => {
     expect(resolveRegulatorySettings({ seismic_zone: 'Alta' })).toMatchObject({ city: null, aa: .25, av: .25 });
     expect(resolveRegulatorySettings({})).toMatchObject({ design_code: NSR, fc_mpa: 21 });
     const saved = applyRegulatoryToDesignSettings(legacy, { ...config, fc_mpa: 35 });
-    expect(saved).toMatchObject({ building_code: ASCE, seismic_zone: 'SDC C', hail_zone: 'test', material: { compressive_strength: 35, density: 2400 } });
+    expect(saved).toMatchObject({ building_code: ASCE, seismic_zone: 'C', hail_zone: 'test', material: { compressive_strength: 35, density: 2400 } });
     expect(saved.seismic).toBe(resolveRegulatorySettings(saved));
     expect(saved).not.toHaveProperty('regulatory');
   });
