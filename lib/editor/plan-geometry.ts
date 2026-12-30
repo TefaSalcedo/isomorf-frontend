@@ -135,6 +135,16 @@ export function isOpeningHost(element: ProjectElement) {
 export type HostedOpening = Extract<ProjectElement, { element_type: 'opening' | 'door' | 'window' }>;
 export type OpeningHost = WallElement | SlabElement;
 
+export function wallHostFor(element: ProjectElement, elements: ProjectElement[]): WallElement | undefined {
+  if (!isHostedOpening(element) || !element.properties.host_id) return undefined;
+  return elements.find((host): host is WallElement => host.element_type === 'wall'
+    && host.id === element.properties.host_id && host.project_id === element.project_id);
+}
+
+export function clampWallOpeningStart(start: number, wallLength: number, openingWidth: number): number {
+  return Math.min(Math.max(0, wallLength - openingWidth), Math.max(0, start));
+}
+
 export function wallThicknessMeters(wall: WallElement): number {
   const { thickness_tw, thickness } = wall.properties;
   return thickness_tw != null ? thickness_tw / 1000 : thickness ?? 0.15;

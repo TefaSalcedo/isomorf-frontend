@@ -68,7 +68,7 @@ import { blockById, createBlockRef, explodeBlockRef } from '@/lib/editor/blocks'
 import { useLocale } from '@/lib/i18n/locale-context';
 import type { Locale } from '@/lib/i18n/messages';
 import { linearOrientation, paperToWorld } from '@/lib/editor/annotations';
-import { chainControls, chainGeometry, chainPaths, isHostedOpening, isOpeningHost, isStoryId, wallOpeningLocalStart } from '@/lib/editor/plan-geometry';
+import { chainControls, chainGeometry, chainPaths, clampWallOpeningStart, isHostedOpening, isOpeningHost, isStoryId, openingDimensions, wallHostFor, wallOpeningLocalStart } from '@/lib/editor/plan-geometry';
 
 export type Tool = 'select' | ElementType;
 
@@ -476,23 +476,25 @@ function moveWallOpeningAnchor(previous: ProjectElement, next: ProjectElement, e
   const dx = ((next.x1 - previous.x1) + (next.x2 - previous.x2)) / 2;
   const dy = ((next.y1 - previous.y1) + (next.y2 - previous.y2)) / 2;
   if (!dx && !dy) return next;
-  const wall = elements.find((element) => element.id === next.properties.host_id && element.project_id === next.project_id);
-  if (wall?.element_type !== 'wall') return next;
+  const wall = wallHostFor(next, elements);
+  if (!wall) return next;
   const wx = wall.x2 - wall.x1;
   const wy = wall.y2 - wall.y1;
   const length = Math.hypot(wx, wy);
   if (!length) return next;
   const start = previous.properties.local_s ?? wallOpeningLocalStart(previous, wall);
-  return { ...next, properties: { ...next.properties, local_s: Math.max(0, start + (dx * wx + dy * wy) / length) } };
+  const local_s = clampWallOpeningStart(start + (dx * wx + dy * wy) / length, length, openingDimensions(next, wall).width);
+  return { ...next, properties: { ...next.properties, local_s } };
 }
 
 /** Swap edited elements in and append clones — one document change, one
  *  dirty flag; persistence rides the existing PUT + revision flow. */
-function commitEdits(state: EditorState, replaced: ProjectElement[], added: ProjectElement[]): EditorState {
+function commitEdits(state: EditorState, replaced: ProjectElement[], added: ProjectElement[], op?: EditOp): EditorState {
   const byId = new Map(replaced.map((el) => [el.id, el]));
   const elements = state.elements.map((el) => {
     const next = byId.get(el.id);
     if (!next) return el;
+    if (op === 'mirror') return next;
     if (isHostedOpening(next) && next.properties.host_id && byId.has(next.properties.host_id)) return next;
     return moveWallOpeningAnchor(el, next, state.elements);
   }).concat(added);
@@ -1147,7 +1149,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
           if (!outcome || (!outcome.replaced.length && !outcome.added.length)) {
             return { ...state, edit: touched };
           }
-          const committed = commitEdits(state, outcome.replaced, outcome.added);
+          const committed = commitEdits(state, outcome.replaced, outcome.added, edit.op);
           // COPY stays armed for repeated placements, like AutoCAD.
           if (edit.op === 'copy') return { ...committed, edit: touched };
           return { ...committed, edit: null };

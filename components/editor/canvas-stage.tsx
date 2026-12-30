@@ -23,7 +23,7 @@ import { snapForWall, snapPixelsForZoom, snapToNearest } from '@/lib/editor/snap
 import { isElementLocked, isElementVisibleInDiscipline, layerOf, resolveLineStyle } from '@/lib/editor/layers';
 import { annotationHitBounds, blockById, createBlockRef, instantiateBlock } from '@/lib/editor/blocks';
 import type { GridSystem, PlanLayer } from '@/types/project';
-import { chainControls, chainPaths, discretizeSpline, gridAxisPaths, isHostedOpening, isOpeningHost, openingPlanPath } from '@/lib/editor/plan-geometry';
+import { chainControls, chainPaths, discretizeSpline, gridAxisPaths, isHostedOpening, isOpeningHost, openingPlanPath, wallHostFor } from '@/lib/editor/plan-geometry';
 import {
   applyGrip,
   elementInBox,
@@ -878,7 +878,7 @@ export function CanvasStage({ state, grids, displayUnit, annotationScale, dimSty
     const snap = element.element_type === 'wall'
       ? snapForWall(rawPoint, visibleElements, zoom, 1, element.id)
       : snapToNearest(rawPoint, visibleElements, zoom, 1, element.id);
-    const next = applyGrip(element, grip, snap?.point ?? rawPoint);
+    const next = applyGrip(element, grip, snap?.point ?? rawPoint, wallHostFor(element, state.elements));
     if (next !== element) actions.replaceElement(next);
     e.target.position({ x: grip.point.x, y: grip.point.y });
   }
@@ -990,8 +990,8 @@ export function CanvasStage({ state, grids, displayUnit, annotationScale, dimSty
   // dashed cyan at their new geometry, clones dashed green, and the
   // originals being transformed are dimmed underneath.
   const editPreview = useMemo(
-    () => (state.edit ? previewEditOutcome(state.edit, visibleElements, hoverId) : null),
-    [state.edit, visibleElements, hoverId],
+    () => (state.edit ? previewEditOutcome(state.edit, state.edit.op === 'mirror' ? state.elements : visibleElements, hoverId) : null),
+    [state.edit, state.elements, visibleElements, hoverId],
   );
   const dimmedIds = useMemo(() => new Set(editPreview?.movedIds ?? []), [editPreview]);
   const pickedIds = useMemo(() => {
@@ -1005,8 +1005,8 @@ export function CanvasStage({ state, grids, displayUnit, annotationScale, dimSty
     if (state.edit || state.readOnly || state.tool !== 'select') return [];
     return visibleElements
       .filter((el) => state.selectedIds.includes(el.id) && !isElementLocked(el, state.layers))
-      .flatMap((el) => gripsFor(el).map((grip) => ({ element: el, grip })));
-  }, [state.edit, state.readOnly, state.tool, state.selectedIds, state.layers, visibleElements]);
+      .flatMap((el) => gripsFor(el, wallHostFor(el, state.elements)).map((grip) => ({ element: el, grip })));
+  }, [state.edit, state.readOnly, state.tool, state.selectedIds, state.layers, state.elements, visibleElements]);
 
   const dragBoxMode: BoxMode | null = dragging && dragStart && dragEnd
     ? (dragEnd.x >= dragStart.x ? 'window' : 'crossing')
@@ -1827,8 +1827,13 @@ export function CanvasStage({ state, grids, displayUnit, annotationScale, dimSty
             )}
             {/* Edit-session ghosts: transformed elements in cyan, new clones
                 (copy / offset / array / fillet arc) in green. */}
-            {editPreview?.replaced.map((ghost, index) =>
-              outlineSegments(ghost).map(([a, b], seg) => (
+            {editPreview?.replaced.map((ghost, index) => {
+              const wall = state.edit?.op === 'mirror' ? wallHostFor(ghost, state.elements) : undefined;
+              const mirroredWall = wall && editPreview.replaced.find((element) => element.id === wall.id);
+              const cut = wall && isHostedOpening(ghost)
+                ? openingPlanPath(ghost, mirroredWall?.element_type === 'wall' ? mirroredWall : wall) : null;
+              const segments = cut ? cut.map((point, i) => [point, cut[(i + 1) % cut.length]]) : outlineSegments(ghost);
+              return segments.map(([a, b], seg) => (
                 <Line
                   key={`ghost-edit-${index}-${seg}`}
                   points={[a.x, a.y, b.x, b.y]}
@@ -1838,8 +1843,8 @@ export function CanvasStage({ state, grids, displayUnit, annotationScale, dimSty
                   opacity={0.85}
                   listening={false}
                 />
-              )),
-            )}
+              ));
+            })}
             {editPreview?.added.map((ghost, index) =>
               outlineSegments(ghost).map(([a, b], seg) => (
                 <Line

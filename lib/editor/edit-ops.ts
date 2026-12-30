@@ -1,4 +1,4 @@
-import type { ArcElement, ProjectElement } from '@/types/project';
+import type { ArcElement, ProjectElement, WallElement } from '@/types/project';
 import {
   add,
   angleFrom,
@@ -23,7 +23,7 @@ import {
 } from '@/lib/editor/geometry';
 import { arcSpecFromPoints, createArc, drawModeOf } from '@/lib/editor/elements';
 import { DEFAULT_DIM_STYLES, dimensionGeometry } from '@/lib/editor/annotations';
-import { chainControls, chainGeometry, chainPaths, isHostedOpening } from '@/lib/editor/plan-geometry';
+import { chainControls, chainGeometry, chainPaths, clampWallOpeningStart, isHostedOpening, openingDimensions, openingPlanPath, wallHostFor } from '@/lib/editor/plan-geometry';
 
 export { rectCorners };
 
@@ -159,7 +159,10 @@ export function applyTransform(req: EditRequest, elements: ProjectElement[]): Ed
     }
     case 'mirror': {
       if (!cursor || distance(base, cursor) < 1e-6) return null;
-      return outcomeOf(targets.map((el) => mirrorElement(el, base, cursor)), [], req.ids);
+      return outcomeOf(targets.map((el) => {
+        const host = wallHostFor(el, elements);
+        return mirrorElement(el, base, cursor, host && !req.ids.includes(host.id) ? host : undefined);
+      }), [], req.ids);
     }
     case 'arrayRect': {
       if (!cursor) return null;
@@ -448,7 +451,7 @@ export function rotateElement(el: ProjectElement, pivot: Point, angle: number): 
   return retime(next);
 }
 
-export function mirrorElement(el: ProjectElement, a: Point, b: Point): ProjectElement {
+export function mirrorElement(el: ProjectElement, a: Point, b: Point, wall?: WallElement): ProjectElement {
   const axisDir = unit(sub(b, a));
   if (Math.abs(axisDir.x) < 1e-9 && Math.abs(axisDir.y) < 1e-9) return el;
   const axisAngle = Math.atan2(axisDir.y, axisDir.x);
@@ -459,10 +462,19 @@ export function mirrorElement(el: ProjectElement, a: Point, b: Point): ProjectEl
   };
   const mode = drawModeOf(el.element_type);
   const next = mapElementPoints(el, reflect);
+  const cut = wall && isHostedOpening(el) ? openingPlanPath(el, wall) : [];
+  const visibleCenter = cut.length === 4 ? midpoint(cut[0], cut[2]) : null;
+  if (wall && visibleCenter && isHostedOpening(next)) {
+    const origin = segStart(wall);
+    const wallAxis = sub(segEnd(wall), origin);
+    const { width } = openingDimensions(next, wall);
+    const start = dot(sub(reflect(visibleCenter), origin), unit(wallAxis)) - width / 2;
+    next.properties = { ...next.properties, local_s: clampWallOpeningStart(start, distance(origin, segEnd(wall)), width) };
+  }
   if (mode === 'rect' || (mode === 'point' && (el.element_type === 'column' || el.element_type === 'text'))) {
     // A mirrored rectangle keeps its shape; its orientation maps to 2θ − α.
     const mirrored = normalizeAngle(2 * axisAngle - el.rotation);
-    const center = reflect(rectCenter(el));
+    const center = reflect(visibleCenter ?? rectCenter(el));
     const w = Math.abs(el.x2 - el.x1);
     const h = Math.abs(el.y2 - el.y1);
     if (mode === 'rect') {
@@ -904,7 +916,14 @@ export type Grip = {
 /** The drag handles a selected element exposes. ``start``/``end`` reuse the
  *  existing endpoint handles (which propagate shared endpoints); the rest
  *  are routed through ``applyGrip`` + a whole-element replace. */
-export function gripsFor(el: ProjectElement): Grip[] {
+export function gripsFor(el: ProjectElement, wall?: WallElement): Grip[] {
+  if (wall && isHostedOpening(el)) {
+    const cut = openingPlanPath(el, wall);
+    if (cut.length !== 4) return [];
+    const corners: Grip[] = el.properties.shape === 'polygon' ? []
+      : cut.map((point, index) => ({ kind: 'corner', key: `corner:${index}`, point, index }));
+    return [...corners, { kind: 'center', key: 'center', point: midpoint(cut[0], cut[2]) }];
+  }
   const mode = drawModeOf(el.element_type);
   const grips: Grip[] = [];
   const start = segStart(el);
@@ -967,7 +986,29 @@ export function gripsFor(el: ProjectElement): Grip[] {
 }
 
 /** Compute the element produced by dragging ``grip`` to ``point``. */
-export function applyGrip(el: ProjectElement, grip: Grip, point: Point): ProjectElement {
+export function applyGrip(el: ProjectElement, grip: Grip, point: Point, wall?: WallElement): ProjectElement {
+  if (wall && isHostedOpening(el)) {
+    if (grip.kind === 'center') return translateElement(el, point.x - grip.point.x, point.y - grip.point.y);
+    if (grip.kind === 'corner' && grip.index != null && el.properties.shape !== 'polygon') {
+      const cut = openingPlanPath(el, wall);
+      if (cut.length !== 4) return el;
+      const origin = segStart(wall);
+      const end = segEnd(wall);
+      const wallAxis = unit(sub(end, origin));
+      const shift = dot(sub(point, grip.point), wallAxis);
+      if (Math.abs(shift) < 1e-9) return el;
+      const wallLength = distance(origin, end);
+      const minWidth = Math.min(1, wallLength);
+      const start = dot(sub(cut[0], origin), wallAxis);
+      const stop = dot(sub(cut[1], origin), wallAxis);
+      const startSide = grip.index === 0 || grip.index === 3;
+      const newStart = startSide ? Math.min(start + shift, Math.max(0, stop - minWidth)) : start;
+      const newStop = startSide ? stop : Math.max(stop + shift, Math.min(wallLength, start + minWidth));
+      const local_s = Math.max(0, newStart);
+      const width_bo = Math.min(wallLength, newStop) - local_s;
+      return { ...el, properties: { ...el.properties, local_s, width_bo } };
+    }
+  }
   const mode = drawModeOf(el.element_type);
   const next = { ...el, properties: { ...el.properties } } as ProjectElement;
 

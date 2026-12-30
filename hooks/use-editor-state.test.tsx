@@ -28,6 +28,49 @@ function renderEditor() {
 }
 
 describe('wall-hosted opening anchors', () => {
+  it.each([[1000, 50, 450], [-1000, 50, 0], [1000, 600, 0]])('clamps a displacement of %s with width %s to %s', (dx, width, expected) => {
+    const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 500, y: 0 });
+    const opening = createOpening('opening', project.id, { x: 100, y: 0 }, { x: 150, y: 30 });
+    opening.properties = { ...opening.properties, width_bo: width, host_id: wall.id, local_s: 100 };
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [wall, opening] }), { wrapper });
+    const { actions } = result.current;
+    act(() => actions.updateElement(opening.id, { x1: 100 + dx, x2: 150 + dx }));
+    const moved = result.current.state.elements[1];
+    if (moved.element_type !== 'opening') throw new Error('Expected an opening');
+    expect(moved.properties.local_s).toBe(expected);
+    expect(openingPlanPath(moved, wall)).toHaveLength(4);
+  });
+
+  it.each([[250, 250], [175, 100]])('mirrors the visible cutout about x = %s', (axisX, expected) => {
+    const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 500, y: 0 });
+    const opening = createOpening('opening', project.id, { x: 20, y: 0 }, { x: 70, y: 30 });
+    opening.properties = { ...opening.properties, width_bo: 50, host_id: wall.id, local_s: 200 };
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [wall, opening] }), { wrapper });
+    const { actions } = result.current;
+    act(() => actions.select(opening.id, false));
+    act(() => actions.armEdit('mirror'));
+    act(() => actions.editPick({ x: axisX, y: 0 }, null, true));
+    act(() => actions.editPick({ x: axisX, y: 40 }, null, true));
+    const mirrored = result.current.state.elements[1];
+    if (mirrored.element_type !== 'opening') throw new Error('Expected an opening');
+    expect(mirrored.properties.local_s).toBe(expected);
+    expect(openingPlanPath(mirrored, wall).map(({ x }) => x)).toEqual([expected, expected + 50, expected + 50, expected]);
+  });
+
+  it.each([[0, -20, 180, 70], [2, 20, 200, 70], [2, 0, 200, 50]])('resizes from corner %s without moving the opposite edge', (index, dx, start, width) => {
+    const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 500, y: 0 });
+    const opening = createOpening('opening', project.id, { x: 20, y: 0 }, { x: 70, y: 30 });
+    opening.properties = { ...opening.properties, width_bo: 50, host_id: wall.id, local_s: 200 };
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [wall, opening] }), { wrapper });
+    const grip = gripsFor(opening, wall).find((candidate) => candidate.index === index)!;
+    expect(grip.point.x).toBe(index === 0 ? 200 : 250);
+    act(() => result.current.actions.replaceElement(applyGrip(opening, grip, { x: grip.point.x + dx, y: grip.point.y + 15 }, wall)));
+    const resized = result.current.state.elements[1];
+    if (resized.element_type !== 'opening') throw new Error('Expected an opening');
+    expect(resized.properties).toMatchObject({ local_s: start, width_bo: width });
+    expect(openingPlanPath(resized, wall).map(({ x }) => x)).toEqual([start, start + width, start + width, start]);
+  });
+
   it.each(['grip', 'position', 'move'])('updates the saved wall cutout by the opening displacement (%s)', (method) => {
     const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 500, y: 0 });
     const opening = createOpening('opening', project.id, { x: 100, y: 0 }, { x: 150, y: 30 });
