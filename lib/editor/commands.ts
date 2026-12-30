@@ -52,6 +52,8 @@ const TOOL_COMMANDS: { id: Tool; keywords: string[]; dimKind?: DimKind }[] = [
   { id: 'opening', keywords: ['opening', 'hueco', 'abertura', 'o', 'shaft', 'ducto'] },
   { id: 'line', keywords: ['line', 'l', 'linea', 'línea', 'segment', 'segmento'] },
   { id: 'polyline', keywords: ['polyline', 'pline', 'pl', 'polilinea', 'polilínea'] },
+  { id: 'spline', keywords: ['spline', 'curva', 'bezier', 'nurbs'] },
+  { id: 'polygon', keywords: ['polygon', 'poligono', 'polígono'] },
   { id: 'arc', keywords: ['arc', 'arco', 'a', 'curve', 'curva'] },
   { id: 'circle', keywords: ['circle', 'circulo', 'círculo', 'ci'] },
   { id: 'ellipse', keywords: ['ellipse', 'elipse', 'el'] },

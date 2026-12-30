@@ -18,6 +18,8 @@ export type ElementType =
   | 'pile'
   | 'line'
   | 'polyline'
+  | 'spline'
+  | 'polygon'
   | 'arc'
   | 'circle'
   | 'ellipse'
@@ -70,7 +72,43 @@ export type DesignSettings = {
   annotation_scale?: number;
   dim_styles?: DimStyle[];
   active_dim_style_id?: string | null;
+  grid_systems?: GridSystem[];
+  glue_elements?: boolean;
+  stories?: StoryLevel[];
 };
+
+export type GridAxisLine = {
+  id: string;
+  label: string;
+  coordinate: number;
+  locked: boolean;
+  bubble_jog: boolean;
+};
+
+export type GridSystem = {
+  id: string;
+  name: string;
+  system_type: 'orthogonal' | 'rotated' | 'radial';
+  origin_x: number;
+  origin_y: number;
+  rotation_deg: number;
+  axes_u: GridAxisLine[];
+  axes_v: GridAxisLine[];
+  locked: boolean;
+};
+
+export type GridConfig = { grid_systems: GridSystem[]; glue_elements: boolean };
+
+export type StoryLevel = {
+  id: string;
+  name: string;
+  elevation_z: number;
+  height: number;
+  is_base: boolean;
+  is_roof: boolean;
+};
+
+export type LevelsPayload = { stories: StoryLevel[] };
 
 export type DimStyle = {
   id: string;
@@ -156,6 +194,7 @@ export type BaseElement = {
 
 export type LayeredProperties = {
   layer_id?: string | null;
+  level_id?: string | null;
   /** Per-element linetype override; ``null``/undefined inherits the layer
    *  (ByLayer, like AutoCAD). */
   linetype?: Linetype | null;
@@ -224,7 +263,21 @@ export type WallElement = BaseElement & {
   properties: WallProperties;
 };
 
-export type DoorProperties = LayeredProperties & TaggedProperties & {
+export type HostedOpeningProperties = {
+  host_id?: string | null;
+  host_type?: 'wall' | 'slab' | null;
+  shape?: 'rectangle' | 'circle' | 'polygon' | null;
+  purpose?: 'door' | 'window' | 'stair' | 'elevator' | 'duct' | 'skylight' | 'other' | null;
+  width_bo?: number | null;
+  height_ho?: number | null;
+  sill_z?: number | null;
+  local_s?: number | null;
+  edge_framing_required?: boolean | null;
+  polygon?: PolygonProperties | null;
+  level_id?: string | null;
+};
+
+export type DoorProperties = LayeredProperties & TaggedProperties & HostedOpeningProperties & {
   width?: number;
   height?: number;
   swing?: 'left' | 'right';
@@ -235,7 +288,7 @@ export type DoorElement = BaseElement & {
   properties: DoorProperties;
 };
 
-export type WindowProperties = LayeredProperties & TaggedProperties & {
+export type WindowProperties = LayeredProperties & TaggedProperties & HostedOpeningProperties & {
   width?: number;
   height?: number;
   sill_height?: number;
@@ -481,7 +534,7 @@ export type RampElement = BaseElement & {
   properties: RampProperties;
 };
 
-export type OpeningProperties = LayeredProperties & TaggedProperties & {
+export type OpeningProperties = LayeredProperties & TaggedProperties & HostedOpeningProperties & {
   notes?: string;
 };
 
@@ -516,12 +569,21 @@ export type LineElement = BaseElement & {
 };
 
 export type PlanPoint = { x: number; y: number };
+export type Point2D = PlanPoint & { bulge?: number | null };
+export type Point3D = PlanPoint & { z?: number };
+export type Plane3D = { origin: Point3D; normal: Point3D };
+export type DiscretizationConfig = {
+  max_sagitta_mm?: number;
+  max_angle_deg?: number;
+  min_segment_length_mm?: number;
+};
+export type LocatedGeometryProperties = { level_id?: string | null; axis_id?: string | null };
 
-export type PolylineProperties = LayeredProperties & TaggedProperties & {
+export type PolylineProperties = LayeredProperties & TaggedProperties & LocatedGeometryProperties & {
   /** Ordered vertices in world units (cm). ``x1,y1`` mirrors the first
    *  vertex and ``x2,y2`` the last; a closed polyline repeats the first. */
-  points: PlanPoint[];
-  closed?: boolean;
+  points: Point2D[];
+  closed?: boolean | null;
 };
 
 export type PolylineElement = BaseElement & {
@@ -529,7 +591,7 @@ export type PolylineElement = BaseElement & {
   properties: PolylineProperties;
 };
 
-export type ArcProperties = LayeredProperties & TaggedProperties & {
+export type ArcProperties = CircleProperties & {
   /** Circle center in world units (cm). */
   cx: number;
   cy: number;
@@ -543,6 +605,10 @@ export type ArcProperties = LayeredProperties & TaggedProperties & {
   /** The through-point used to define the arc, kept so dragging a chord
    *  endpoint can recompute the circle. */
   mid: PlanPoint;
+  start_angle_rad?: number | null;
+  sweep_angle_rad?: number | null;
+  through_point?: Point2D | null;
+  bulge?: number | null;
 };
 
 export type ArcElement = BaseElement & {
@@ -550,14 +616,42 @@ export type ArcElement = BaseElement & {
   properties: ArcProperties;
 };
 
-export type CircleProperties = LayeredProperties & TaggedProperties & {
+export type CircleProperties = LayeredProperties & TaggedProperties & LocatedGeometryProperties & {
   /** Radius in centimeters; ``x1,y1`` is the center. */
   radius: number;
+  center?: Point2D | null;
+  discretization?: DiscretizationConfig | null;
 };
 
 export type CircleElement = BaseElement & {
   element_type: 'circle';
   properties: CircleProperties;
+};
+
+export type SplineProperties = LayeredProperties & TaggedProperties & LocatedGeometryProperties & {
+  curve_type?: 'bezier' | 'bspline' | 'nurbs' | null;
+  degree?: 1 | 2 | 3 | 4 | 5 | null;
+  control_points?: Point2D[] | null;
+  knots?: number[] | null;
+  weights?: number[] | null;
+  closed?: boolean;
+  discretization?: DiscretizationConfig | null;
+};
+
+export type SplineElement = BaseElement & {
+  element_type: 'spline';
+  properties: SplineProperties;
+};
+
+export type PolygonProperties = LayeredProperties & TaggedProperties & LocatedGeometryProperties & {
+  outer_ring?: Point2D[] | null;
+  inner_rings?: Point2D[][] | null;
+  plane_3d?: Plane3D | null;
+};
+
+export type PolygonElement = BaseElement & {
+  element_type: 'polygon';
+  properties: PolygonProperties;
 };
 
 export type EllipseProperties = LayeredProperties & TaggedProperties;
@@ -663,6 +757,8 @@ export type ProjectElement =
   | OpeningElement
   | LineElement
   | PolylineElement
+  | SplineElement
+  | PolygonElement
   | ArcElement
   | CircleElement
   | EllipseElement

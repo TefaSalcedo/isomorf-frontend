@@ -18,6 +18,8 @@ import {
   createOpening,
   createPile,
   createPolyline,
+  createPolygon,
+  createSpline,
   createRamp,
   createRectangle,
   createSlab,
@@ -53,6 +55,7 @@ import {
   CUTTER_OPS,
   filletLines,
   offsetElement,
+  translateElement,
   PICK_FIRST_OPS,
   type EditOp,
   type EditRequest,
@@ -65,6 +68,7 @@ import { blockById, createBlockRef, explodeBlockRef } from '@/lib/editor/blocks'
 import { useLocale } from '@/lib/i18n/locale-context';
 import type { Locale } from '@/lib/i18n/messages';
 import { linearOrientation, paperToWorld } from '@/lib/editor/annotations';
+import { chainControls, chainGeometry, chainPaths, clampWallOpeningStart, isHostedOpening, isOpeningHost, isStoryId, openingDimensions, wallHostFor, wallOpeningLocalStart } from '@/lib/editor/plan-geometry';
 
 export type Tool = 'select' | ElementType;
 
@@ -74,6 +78,7 @@ export type ActiveSection =
   | 'draw'
   | 'structure'
   | 'layers'
+  | 'axes'
   | 'blocks'
   | 'catalog'
   | 'calculations'
@@ -123,6 +128,7 @@ export type EditorState = {
   discipline: DisciplineView;
   layers: PlanLayer[];
   activeLayerId: string;
+  activeLevelId: string | null;
   /** Project block library (server rows) plus the definition currently
    *  armed for single-click insertion. */
   blocks: BlockDefinition[];
@@ -145,6 +151,7 @@ export type EditorAction =
   | { type: 'setTool'; tool: Tool }
   | { type: 'setDiscipline'; discipline: DisciplineView }
   | { type: 'setSection'; section: ActiveSection }
+  | { type: 'setActiveLevel'; id: string | null }
   | { type: 'select'; id: string; add: boolean }
   | { type: 'selectMany'; ids: string[] }
   | { type: 'selectBox'; ids: string[] }
@@ -208,16 +215,16 @@ function replaceInArray<T extends ProjectElement>(arr: T[], id: string, next: T)
   return arr.map((el) => (el.id === id ? next : el));
 }
 
-function propagateEndpointChange(
+export function propagateEndpointChange(
   elements: ProjectElement[],
-  changedId: string,
+  changed: ProjectElement,
   oldStart: Point,
   oldEnd: Point,
   newStart: Point,
   newEnd: Point,
 ): ProjectElement[] {
   return elements.map((el) => {
-    if (el.id === changedId) return el;
+    if (el.id === changed.id || (el.properties.level_id ?? null) !== (changed.properties.level_id ?? null)) return el;
     // Elements whose x1..x2 are derived geometry (polyline bbox, arc chord,
     // circle radius point) must not participate in shared-endpoint propagation.
     const mode = drawModeOf(el.element_type);
@@ -272,16 +279,18 @@ function wallNeedsJoinRecompute(
   return false;
 }
 
-const concreteDimensions: Partial<Record<ElementType, readonly (readonly [contract: string, geometry: string, scale: number, minimum: number])[]>> = {
+const dimensionAliases: Partial<Record<ElementType, readonly (readonly [contract: string, geometry: string, scale: number, minimum: number])[]>> = {
   stair: [['num_steps', 'step_count', 1, 1], ['riser_c', 'riser', 1000, 0], ['tread_h', 'tread', 1000, 0]],
   wall: [['thickness_tw', 'thickness', 1000, 100]],
   joist: [['width_bw', 'width', 1000, 100]],
   slab: [['thickness_h', 'thickness', 1000, 0]],
+  door: [['width_bo', 'width', 100, 0]],
+  window: [['width_bo', 'width', 100, 0]],
 };
 
-function syncConcreteDimensions(element: ProjectElement, patch: Record<string, unknown>) {
+function syncDimensionAliases(element: ProjectElement, patch: Record<string, unknown>) {
   const properties = { ...element.properties, ...patch } as Record<string, unknown>;
-  for (const [contract, geometry, scale, minimum] of concreteDimensions[element.element_type] ?? []) {
+  for (const [contract, geometry, scale, minimum] of dimensionAliases[element.element_type] ?? []) {
     const contractValue = patch[contract];
     const geometryValue = patch[geometry];
     if (typeof contractValue === 'number') {
@@ -303,7 +312,9 @@ export function applyElementChanges(
 ): ProjectElement {
   let next = { ...el } as ProjectElement;
   if ('properties' in changes && changes.properties) {
-    next.properties = syncConcreteDimensions(el, changes.properties) as typeof next.properties;
+    const level = changes.properties.level_id;
+    if (level != null && !isStoryId(level)) return el;
+    next.properties = syncDimensionAliases(el, changes.properties) as typeof next.properties;
   }
   if (changes.x1 !== undefined) next.x1 = changes.x1;
   if (changes.y1 !== undefined) next.y1 = changes.y1;
@@ -328,26 +339,27 @@ export function applyElementChanges(
     next.y2 = next.y1;
     next.length = 2 * Math.PI * radius;
     next.rotation = 0;
-    next.properties = { ...next.properties, radius } as typeof next.properties;
+    next.properties = { ...next.properties, radius, center: { x: next.x1, y: next.y1 } } as typeof next.properties;
     return next;
   }
   if (mode === 'poly') {
     // Translate the whole vertex chain when the stored bbox corners move.
     const dx = (changes.x1 ?? el.x1) - el.x1 || (changes.x2 ?? el.x2) - el.x2;
     const dy = (changes.y1 ?? el.y1) - el.y1 || (changes.y2 ?? el.y2) - el.y2;
-    if (!dx && !dy) {
-      if (changes.properties) next.properties = { ...next.properties } as typeof next.properties;
-      return next;
+    if (dx || dy) return translateElement(next, dx, dy);
+    const points = chainControls(next);
+    return points.length ? { ...next, ...chainGeometry(points, chainPaths(next)) } : next;
+  }
+  if (next.element_type === 'arc' && changes.properties) {
+    const patch = changes.properties;
+    const legacyAnglesEdited = 'start_angle' in patch || 'end_angle' in patch || 'clockwise' in patch;
+    if (legacyAnglesEdited || 'start_angle_rad' in patch || 'sweep_angle_rad' in patch || 'radius' in patch) {
+      return normalizeElement({ ...next, properties: {
+        ...next.properties,
+        ...('start_angle' in patch && !('start_angle_rad' in patch) ? { start_angle_rad: null } : {}),
+        ...(legacyAnglesEdited && !('sweep_angle_rad' in patch) ? { sweep_angle_rad: null } : {}),
+      } });
     }
-    const points = ((next.properties as { points?: Point[] }).points ?? []).map((p) => ({ x: p.x + dx, y: p.y + dy }));
-    return {
-      ...next,
-      x1: el.x1 + dx,
-      y1: el.y1 + dy,
-      x2: el.x2 + dx,
-      y2: el.y2 + dy,
-      properties: { ...next.properties, points },
-    } as ProjectElement;
   }
   if (mode === 'arc' && (changes.x1 !== undefined || changes.y1 !== undefined || changes.x2 !== undefined || changes.y2 !== undefined)) {
     const arc = next as ArcElement;
@@ -359,9 +371,7 @@ export function applyElementChanges(
     if (isTranslate) {
       const dx = changes.x1! - el.x1;
       const dy = (changes.y1 ?? el.y1) - el.y1;
-      const props = arc.properties;
-      next.properties = { ...props, cx: props.cx + dx, cy: props.cy + dy, mid: { x: props.mid.x + dx, y: props.mid.y + dy } } as typeof next.properties;
-      return next;
+      return translateElement({ ...arc, x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2 }, dx, dy);
     }
     const spec = arcSpecFromPoints(start, arc.properties.mid, end);
     if (!spec) return el;
@@ -461,11 +471,35 @@ function newEditSession(op: EditOp): EditSession {
   };
 }
 
+function moveWallOpeningAnchor(previous: ProjectElement, next: ProjectElement, elements: ProjectElement[]): ProjectElement {
+  if (!isHostedOpening(previous) || !isHostedOpening(next) || !next.properties.host_id
+    || previous.properties.host_id !== next.properties.host_id
+    || previous.properties.local_s !== next.properties.local_s) return next;
+  const dx = ((next.x1 - previous.x1) + (next.x2 - previous.x2)) / 2;
+  const dy = ((next.y1 - previous.y1) + (next.y2 - previous.y2)) / 2;
+  if (!dx && !dy) return next;
+  const wall = wallHostFor(next, elements);
+  if (!wall) return next;
+  const wx = wall.x2 - wall.x1;
+  const wy = wall.y2 - wall.y1;
+  const length = Math.hypot(wx, wy);
+  if (!length) return next;
+  const start = previous.properties.local_s ?? wallOpeningLocalStart(previous, wall);
+  const local_s = clampWallOpeningStart(start + (dx * wx + dy * wy) / length, length, openingDimensions(next, wall).width);
+  return { ...next, properties: { ...next.properties, local_s } };
+}
+
 /** Swap edited elements in and append clones — one document change, one
  *  dirty flag; persistence rides the existing PUT + revision flow. */
-function commitEdits(state: EditorState, replaced: ProjectElement[], added: ProjectElement[]): EditorState {
+function commitEdits(state: EditorState, replaced: ProjectElement[], added: ProjectElement[], op?: EditOp): EditorState {
   const byId = new Map(replaced.map((el) => [el.id, el]));
-  const elements = state.elements.map((el) => byId.get(el.id) ?? el).concat(added);
+  const elements = state.elements.map((el) => {
+    const next = byId.get(el.id);
+    if (!next) return el;
+    if (op === 'mirror') return next;
+    if (isHostedOpening(next) && next.properties.host_id && byId.has(next.properties.host_id)) return next;
+    return moveWallOpeningAnchor(el, next, state.elements);
+  }).concat(added);
   return { ...state, elements, dirty: true };
 }
 
@@ -478,7 +512,8 @@ function editSnapPoint(state: EditorState, point: Point, exact?: boolean): { poi
 }
 
 function visibleElements(state: EditorState): ProjectElement[] {
-  return state.elements.filter((element) => isElementVisibleInDiscipline(element, state.layers, state.discipline));
+  return state.elements.filter((element) => isElementVisibleInDiscipline(element, state.layers, state.discipline)
+    && (!state.activeLevelId || !element.properties.level_id || element.properties.level_id === state.activeLevelId));
 }
 
 function wallIntersectsVisibleColumn(state: EditorState, start: Point, end: Point): boolean {
@@ -655,6 +690,15 @@ function makeElementFromDraft(draft: DraftState, projectId: string, close = fals
       if (points.length < 2) return null;
       return createPolyline(id, projectId, points, close);
     }
+    case 'spline': {
+      const points = dedupePoints(draft.vertices);
+      return points.length < 2 ? null : createSpline(id, projectId, points, close);
+    }
+    case 'polygon': {
+      const points = dedupePoints(draft.vertices);
+      if (points.length > 1 && pointsEqual(points[0], points[points.length - 1])) points.pop();
+      return points.length < 3 ? null : createPolygon(id, projectId, points);
+    }
     case 'arc': {
       if (draft.vertices.length < 2 || distance(draft.vertices[0], end) < 0.1) return null;
       return createArc(id, projectId, draft.vertices[0], draft.vertices[1], end);
@@ -696,11 +740,22 @@ const MUTATING_ACTIONS: ReadonlySet<EditorAction['type']> = new Set([
   'cancelAnnotationEditing',
 ]);
 
+function normalizeDocumentElements(elements: ProjectElement[]): ProjectElement[] {
+  const normalized = elements.map(normalizeElement);
+  const walls = new Map(normalized.filter((element) => element.element_type === 'wall').map((wall) => [wall.id, wall]));
+  return normalized.map((element) => {
+    if (!isHostedOpening(element) || !element.properties.host_id || element.properties.local_s != null) return element;
+    const wall = walls.get(element.properties.host_id);
+    if (!wall || wall.project_id !== element.project_id) return element;
+    return { ...element, properties: { ...element.properties, local_s: wallOpeningLocalStart(element, wall) } };
+  });
+}
+
 function editorReducer(state: EditorState, action: EditorAction): EditorState {
   if (state.readOnly && MUTATING_ACTIONS.has(action.type)) return state;
   switch (action.type) {
     case 'load': {
-      const elements = (action.project.elements ?? []).map(normalizeElement);
+      const elements = normalizeDocumentElements(action.project.elements ?? []);
       const layers = ensureLayers(action.project.design_settings?.layers, action.locale);
       return {
         ...state,
@@ -737,6 +792,9 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     }
     case 'setSection':
       return { ...state, activeSection: action.section };
+    case 'setActiveLevel':
+      if (action.id !== null && !isStoryId(action.id)) return state;
+      return { ...state, activeLevelId: action.id, selectedIds: [], draft: null, edit: null };
     case 'select': {
       if (action.add) {
         const has = state.selectedIds.includes(action.id);
@@ -991,6 +1049,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         return { ...state, draft: null };
       }
       const placed = withLayer(created, resolveNewElementLayerId(created.element_type, state.layers, state.activeLayerId));
+      if (state.activeLevelId) placed.properties.level_id = state.activeLevelId;
       // Block insertion stays armed like AutoCAD's INSERT: the preview
       // re-anchors on the next mouse move and every click drops another
       // instance until Escape returns to the select tool.
@@ -1092,7 +1151,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
           if (!outcome || (!outcome.replaced.length && !outcome.added.length)) {
             return { ...state, edit: touched };
           }
-          const committed = commitEdits(state, outcome.replaced, outcome.added);
+          const committed = commitEdits(state, outcome.replaced, outcome.added, edit.op);
           // COPY stays armed for repeated placements, like AutoCAD.
           if (edit.op === 'copy') return { ...committed, edit: touched };
           return { ...committed, edit: null };
@@ -1216,14 +1275,15 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       if (!previous || isElementLocked(previous, state.layers)) return state;
       const oldStart = { x: previous.x1, y: previous.y1 };
       const oldEnd = { x: previous.x2, y: previous.y2 };
-      let elements = replaceInArray(state.elements, previous.id, action.element);
+      const replacement = moveWallOpeningAnchor(previous, action.element, state.elements);
+      let elements = replaceInArray(state.elements, previous.id, replacement);
       // Line-mode endpoint grips keep the shared-endpoint propagation the
       // old circular handles provided.
       if (drawModeOf(previous.element_type) === 'line') {
         const newStart = { x: action.element.x1, y: action.element.y1 };
         const newEnd = { x: action.element.x2, y: action.element.y2 };
         if (!pointsEqual(oldStart, newStart) || !pointsEqual(oldEnd, newEnd)) {
-          elements = propagateEndpointChange(elements, previous.id, oldStart, oldEnd, newStart, newEnd);
+          elements = propagateEndpointChange(elements, previous, oldStart, oldEnd, newStart, newEnd);
         }
       }
       return { ...state, elements, dirty: true };
@@ -1246,11 +1306,28 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       if (el.element_type === 'wall' && wallIntersectsVisibleColumn(state, proposedStart, proposedEnd)) {
         return state;
       }
-      const next = applyElementChanges(el, action.changes, state.elements);
+      let next = applyElementChanges(el, action.changes, state.elements);
+      if (next === el) return state;
+      if (!action.changes.properties || !('local_s' in action.changes.properties)) {
+        next = moveWallOpeningAnchor(el, next, state.elements);
+      }
+      if (isHostedOpening(el) && isHostedOpening(next) && next.properties.host_id) {
+        const host = state.elements.find((candidate) => candidate.id === next.properties.host_id && candidate.project_id === el.project_id && isOpeningHost(candidate));
+        if (!host || !isOpeningHost(host)) return state;
+        const relinked = next.properties.host_id !== el.properties.host_id;
+        const patch = action.changes.properties;
+        const explicitStart = patch && 'local_s' in patch && typeof patch.local_s === 'number' ? patch.local_s : undefined;
+        const local_s = host.element_type === 'wall'
+          ? (relinked ? explicitStart : next.properties.local_s) ?? wallOpeningLocalStart(next, host)
+          : next.properties.local_s;
+        next.properties = { ...next.properties, host_type: host.element_type, local_s };
+      }
       const newStart = { x: next.x1, y: next.y1 };
       const newEnd = { x: next.x2, y: next.y2 };
       let nextElements = replaceInArray(state.elements, action.id, next);
-      nextElements = propagateEndpointChange(nextElements, action.id, oldStart, oldEnd, newStart, newEnd);
+      if (drawModeOf(el.element_type) === 'line' || drawModeOf(el.element_type) === 'point') {
+        nextElements = propagateEndpointChange(nextElements, el, oldStart, oldEnd, newStart, newEnd);
+      }
       return {
         ...state,
         elements: nextElements,
@@ -1269,7 +1346,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         // individually.
         if (hasGeometryChange && drawModeOf(el.element_type) === 'point') return el;
         changed = true;
-        return applyElementChanges(el, action.changes, state.elements);
+        return moveWallOpeningAnchor(el, applyElementChanges(el, action.changes, state.elements), state.elements);
       });
       if (!changed) return state;
       return { ...state, elements, dirty: true };
@@ -1281,7 +1358,10 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
           .map((el) => el.id),
       );
       if (removable.size === 0) return state;
-      const remaining = state.elements.filter((el) => !removable.has(el.id));
+      const remaining = state.elements.filter((el) => !removable.has(el.id)).map((el) => {
+        if (!isHostedOpening(el) || !el.properties.host_id || !removable.has(el.properties.host_id)) return el;
+        return { ...el, properties: { ...el.properties, host_id: null, host_type: null } } as ProjectElement;
+      });
       return {
         ...state,
         elements: remaining,
@@ -1294,7 +1374,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       const activeLayerStillExists = layers.some((layer) => layer.id === state.activeLayerId);
       return {
         ...state,
-        elements: action.elements.map(normalizeElement),
+        elements: normalizeDocumentElements(action.elements),
         layers,
         activeLayerId: activeLayerStillExists ? state.activeLayerId : layers[0].id,
         selectedIds: [],
@@ -1343,6 +1423,7 @@ const initialState: EditorState = {
   discipline: 'unified',
   layers: ensureLayers(undefined),
   activeLayerId: ensureLayers(undefined)[0].id,
+  activeLevelId: null,
   blocks: [],
   armedBlockId: null,
   dimKind: 'linear',
@@ -1375,6 +1456,7 @@ export function useEditorState(project: Project) {
       setTool: (tool: Tool) => dispatch({ type: 'setTool', tool }),
       setDiscipline: (discipline: DisciplineView) => dispatch({ type: 'setDiscipline', discipline }),
       setSection: (section: ActiveSection) => dispatch({ type: 'setSection', section }),
+      setActiveLevel: (id: string | null) => dispatch({ type: 'setActiveLevel', id }),
       select: (id: string, add: boolean) => dispatch({ type: 'select', id, add }),
       selectMany: (ids: string[]) => dispatch({ type: 'selectMany', ids }),
       selectBox: (ids: string[]) => dispatch({ type: 'selectBox', ids }),

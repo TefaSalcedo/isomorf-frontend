@@ -5,7 +5,7 @@ import type { Folder } from '@/types/folder';
 import type { InvitePreview, ProjectShare, Team, TeamDetail, TeamInviteCreated, TeamMember, TeamRole } from '@/types/team';
 import type { ElementLoad, ElementLoadCreate, ElementLoadUpdate, LoadCase, LoadCaseCreate, LoadCaseUpdate } from '@/types/structural-load';
 import type { ProjectSeismicResponse, SeismicCatalogResponse, SeismicDesignConfig } from '@/types/seismic';
-import type { BlockCreatePayload, BlockDefinition, CatalogPresets, DesignSettings, DocumentState, ElementType, HistoryResponse, Material, Project, ProjectElement, Section, SectionShape, MaterialCategory } from '@/types/project';
+import type { BlockCreatePayload, BlockDefinition, CatalogPresets, DesignSettings, DocumentState, ElementType, GridConfig, HistoryResponse, LevelsPayload, Material, Project, ProjectElement, Section, SectionShape, MaterialCategory } from '@/types/project';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
 
@@ -92,6 +92,10 @@ export const api = {
   deleteLoad: (projectId: string, loadId: string) => request<void>(`/api/projects/${projectId}/loads/${loadId}`, { method: 'DELETE' }, true),
   createProject: (payload: { name: string; description: string }) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(payload) }, true),
   updateProject: (id: string, payload: Partial<{ name: string; description: string; design_settings: DesignSettings }>) => request<Project>(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
+  getProjectGrids: (projectId: string) => request<GridConfig>(`/api/projects/${projectId}/grids`),
+  updateProjectGrids: (projectId: string, payload: GridConfig) => request<GridConfig>(`/api/projects/${projectId}/grids`, { method: 'PUT', body: JSON.stringify(payload) }, true),
+  getProjectLevels: (projectId: string) => request<LevelsPayload>(`/api/projects/${projectId}/levels`),
+  updateProjectLevels: (projectId: string, payload: LevelsPayload) => request<LevelsPayload>(`/api/projects/${projectId}/levels`, { method: 'PUT', body: JSON.stringify(payload) }, true),
   getSeismicCatalog: (signal?: AbortSignal) => request<SeismicCatalogResponse>('/api/seismic/catalog', { signal }),
   evaluateSeismic: (config: SeismicDesignConfig, signal?: AbortSignal) =>
     request<ProjectSeismicResponse>('/api/seismic/evaluate', { method: 'POST', body: JSON.stringify(config), signal }),

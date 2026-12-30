@@ -14,6 +14,7 @@ import {
   normalizeAngle,
   DEFAULT_SNAP_PIXELS,
 } from '@/lib/editor/geometry';
+import { chainControls, chainPaths } from '@/lib/editor/plan-geometry';
 
 export const COLUMN_WALL_SNAP_PIXELS = 20;
 
@@ -55,7 +56,8 @@ function anchorPointsFor(element: ProjectElement): SnapCandidate[] {
   // For circles ``x1,y1`` is the center and ``x2,y2`` a point on the rim —
   // reporting them as start/end would shadow the richer center/quadrant
   // anchors below. Polylines list every vertex instead of two endpoints.
-  const skipEndpoints = element.element_type === 'circle' || element.element_type === 'polyline';
+  const controls = chainControls(element);
+  const skipEndpoints = element.element_type === 'circle' || controls.length > 0;
   const candidates: SnapCandidate[] = skipEndpoints
     ? []
     : [
@@ -86,10 +88,7 @@ function anchorPointsFor(element: ProjectElement): SnapCandidate[] {
   if (element.element_type === 'pile') {
     candidates.push({ point: { x: element.x1, y: element.y1 }, target: { type: 'center', elementId: element.id } });
   }
-  if (element.element_type === 'polyline') {
-    const points = element.properties.points ?? [];
-    points.forEach((point, index) => candidates.push({ point, target: { type: 'vertex', elementId: element.id, index } }));
-  }
+  controls.forEach((point, index) => candidates.push({ point, target: { type: 'vertex', elementId: element.id, index } }));
   if (element.element_type === 'circle') {
     const radius = element.properties.radius ?? Math.abs(element.x2 - element.x1);
     const center = { x: element.x1, y: element.y1 };
@@ -127,15 +126,7 @@ function linearSegments(element: ProjectElement): { a: PlanPoint; b: PlanPoint; 
   if (isLineType(element.element_type)) {
     return [{ a: { x: element.x1, y: element.y1 }, b: { x: element.x2, y: element.y2 }, elementId: element.id }];
   }
-  if (element.element_type === 'polyline') {
-    const points = element.properties.points ?? [];
-    const segments: { a: PlanPoint; b: PlanPoint; elementId: string }[] = [];
-    for (let i = 1; i < points.length; i += 1) {
-      segments.push({ a: points[i - 1], b: points[i], elementId: element.id });
-    }
-    return segments;
-  }
-  return [];
+  return chainPaths(element).flatMap((points) => points.slice(1).map((b, i) => ({ a: points[i], b, elementId: element.id })));
 }
 
 function findIntersections(elements: ProjectElement[]): SnapCandidate[] {

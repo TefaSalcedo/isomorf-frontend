@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockDefinition, BlockRefElement, ProjectElement, TextElement } from '@/types/project';
-import { createLine, createRectangle, createWall, drawModeOf } from './elements';
+import { createArc, createLine, createRectangle, createWall, drawModeOf } from './elements';
 import { mirrorElement, rotateElement } from './edit-ops';
 import { rectCorners, rotate, type Point } from './geometry';
 import {
@@ -239,6 +239,17 @@ describe('blockBounds', () => {
 });
 
 describe('createBlockRef / instantiateBlock', () => {
+  it('scales an arc radius exactly once in a uniformly scaled block', () => {
+    const arc = createArc('arc', PROJECT, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 })!;
+    const payload = createBlockFromSelection('arc', [arc])!;
+    const def: BlockDefinition = { ...sampleBlock(), ...payload, description: '' };
+    const ref = createBlockRef('ref', PROJECT, def, { x: 500, y: 500 });
+    const ghost = instantiateBlock(def, { ...ref, x2: ref.x1 + (ref.x2 - ref.x1) * 2, y2: ref.y1 + (ref.y2 - ref.y1) * 2 })[0];
+    if (ghost?.element_type !== 'arc') throw new Error('Expected an arc');
+    expect(ghost.properties.radius).toBeCloseTo(arc.properties.radius * 2);
+    expect(Math.hypot(ghost.x1 - ghost.properties.cx, ghost.y1 - ghost.properties.cy)).toBeCloseTo(ghost.properties.radius);
+  });
+
   it('stores the unscaled footprint so sx === 1 at insertion', () => {
     const def = sampleBlock();
     const ref = createBlockRef('ref-1', PROJECT, def, { x: 500, y: 500 });
