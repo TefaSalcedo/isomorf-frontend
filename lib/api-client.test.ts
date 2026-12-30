@@ -134,3 +134,35 @@ describe('load case endpoints', () => {
     }
   });
 });
+
+describe('analysis endpoints', () => {
+  it('uses the project analysis routes and signs the persisted run', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(200, {})));
+    vi.stubGlobal('fetch', fetchMock);
+    const payload = {
+      design_code: 'ACI-318',
+      coordinate_unit: 'cm',
+      node_merge_tolerance_m: 0.02,
+      support_overrides: [{ node_id: 'N1', support: 'fixed' as const }],
+      use_cracked_sections: true,
+      include_self_weight: false,
+    } as const;
+
+    await api.analysisCombinations('p1', 'NSR-10');
+    await api.analysisModel('p1', { design_code: 'ACI-318', coordinate_unit: 'cm', node_merge_tolerance_m: 0.02, use_cracked_sections: true, include_self_weight: false });
+    await api.runAnalysis('p1', { ...payload, support_overrides: [...payload.support_overrides] });
+    await api.analysisRuns('p1');
+    await api.analysisRun('p1', 'r1');
+
+    const calls = fetchMock.mock.calls as [string, RequestInit][];
+    expect(calls.map(([url]) => new URL(url).pathname + new URL(url).search)).toEqual([
+      '/api/projects/p1/analysis/combinations?design_code=NSR-10',
+      '/api/projects/p1/analysis/model?design_code=ACI-318&coordinate_unit=cm&node_merge_tolerance_m=0.02&use_cracked_sections=true&include_self_weight=false',
+      '/api/projects/p1/analysis/run',
+      '/api/projects/p1/analysis/runs',
+      '/api/projects/p1/analysis/runs/r1',
+    ]);
+    expect(calls.map(([, init]) => new Headers(init.headers).has('X-Device-Key-Id'))).toEqual([false, false, true, false, false]);
+    expect(calls[2][1]).toMatchObject({ method: 'POST', credentials: 'include', body: JSON.stringify(payload) });
+  });
+});
