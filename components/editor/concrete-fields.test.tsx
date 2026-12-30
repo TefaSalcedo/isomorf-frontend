@@ -6,8 +6,8 @@ import { ConcreteFields } from './concrete-fields';
 
 afterEach(cleanup);
 
-function renderFields(type: ElementType) {
-  const element = { id: 'element', element_type: type, properties: {} } as ProjectElement;
+function renderFields(type: ElementType, properties: Record<string, unknown> = {}) {
+  const element = { id: 'element', element_type: type, properties } as ProjectElement;
   const onChange = vi.fn();
   render(<LocaleProvider><ConcreteFields element={element} onChange={onChange} /></LocaleProvider>);
   return onChange;
@@ -42,5 +42,26 @@ describe('ConcreteFields', () => {
     expect(onChange).toHaveBeenCalledWith({ contour: { points: [{ x: 1, y: 2 }] } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Cover (mm)' }), { target: { value: '35' } });
     expect(onChange).toHaveBeenLastCalledWith({ cover_mm: 35 });
+  });
+
+  it.each([
+    ['beam', /Concrete strength/, 'fc_mpa', 30, { fc: 30, fy: 500, cover: 0.025 }],
+    ['column', /Steel yield strength/, 'fy_mpa', 450, { fc: 28, fy: 450, cover: 0.025 }],
+    ['grade_beam', /Cover/, 'cover_mm', 45, { fc: 28, fy: 500, cover: 0.045 }],
+  ] as const)('keeps the %s design parameters in sync', (type, name, key, value, concrete) => {
+    const onChange = renderFields(type, { concrete: { fc: 28, fy: 500, cover: 0.025 } });
+    const input = screen.getByRole('spinbutton', { name });
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: String(value) } });
+    expect(onChange).toHaveBeenLastCalledWith({ [key]: value, concrete });
+    fireEvent.change(input, { target: { value: '' } });
+    expect(onChange).toHaveBeenLastCalledWith({ [key]: undefined });
+  });
+
+  it('uses the design defaults when a legacy beam has no concrete values', () => {
+    const onChange = renderFields('beam');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Cover (mm)' }), { target: { value: '35' } });
+    expect(onChange).toHaveBeenLastCalledWith({ cover_mm: 35, concrete: { fc: 21, fy: 420, cover: 0.035 } });
   });
 });

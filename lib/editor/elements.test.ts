@@ -210,6 +210,17 @@ describe('rect factories', () => {
     expect(slab.properties.thickness).toBeCloseTo(0.15);
   });
 
+  it('does not restore mat foundation soil values omitted from a saved element', () => {
+    const mat = createMatFoundation('mat1', 'p1', { x: 0, y: 0 }, { x: 400, y: 150 });
+    const properties = { ...mat.properties };
+    delete properties.subgrade_modulus_ks;
+    delete properties.q_adm;
+    const normalized = normalizeElement({ ...mat, properties });
+    expect(normalized.properties).not.toHaveProperty('subgrade_modulus_ks');
+    expect(normalized.properties).not.toHaveProperty('q_adm');
+    expect(normalizeElement(mat).properties).toMatchObject({ subgrade_modulus_ks: 25000, q_adm: 200 });
+  });
+
   it('creates footing, stair, ramp and opening with defaults', () => {
     const footing = createFooting('f1', 'p1', { x: 0, y: 0 }, { x: 150, y: 150 });
     expect(footing.properties.depth).toBeCloseTo(0.4);
