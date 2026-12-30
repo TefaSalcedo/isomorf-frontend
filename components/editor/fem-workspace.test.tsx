@@ -17,14 +17,15 @@ vi.mock('@/lib/api-client', () => ({
   },
 }));
 
-function mount(options: { readOnly?: boolean; flushPendingSave?: () => Promise<boolean> } = {}) {
+function mount(options: { readOnly?: boolean; flushPendingSave?: () => Promise<boolean>; buildingCode?: string } = {}) {
   const flushPendingSave = options.flushPendingSave ?? vi.fn().mockResolvedValue(true);
-  render(
+  const workspace = (buildingCode?: string) => (
     <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <FemWorkspace projectId="project-1" revision={12} readOnly={options.readOnly ?? false} flushPendingSave={flushPendingSave} />
-    </NextIntlClientProvider>,
+      <FemWorkspace projectId="project-1" revision={12} buildingCode={buildingCode} readOnly={options.readOnly ?? false} flushPendingSave={flushPendingSave} />
+    </NextIntlClientProvider>
   );
-  return userEvent.setup();
+  const view = render(workspace(options.buildingCode));
+  return Object.assign(userEvent.setup(), { setBuildingCode: (code: string) => view.rerender(workspace(code)) });
 }
 
 beforeEach(() => {
@@ -39,6 +40,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('FEM workspace', () => {
+  it('tracks the project design code until the user explicitly selects one', async () => {
+    const user = mount({ buildingCode: 'NSR-10' });
+    const selector = screen.getByLabelText('Design code');
+    expect(selector).toHaveValue('NSR-10');
+    user.setBuildingCode('ACI-318');
+    expect(selector).toHaveValue('ACI-318');
+    expect(api.analysisCombinations).toHaveBeenLastCalledWith('project-1', 'ACI-318');
+    await user.selectOptions(selector, 'NSR-10');
+    user.setBuildingCode('NSR-10');
+    user.setBuildingCode('ACI-318');
+    expect(selector).toHaveValue('NSR-10');
+    await user.click(screen.getByRole('button', { name: 'Run analysis' }));
+    expect(api.runAnalysis).toHaveBeenCalledWith('project-1', { design_code: 'NSR-10' });
+  });
+
   it('loads the saved model and updates combinations when the code changes', async () => {
     const user = mount();
     expect(await screen.findByText('4 nodes · 3 frame members')).toBeInTheDocument();

@@ -48,7 +48,8 @@ export function FemWorkspace({ projectId, revision, buildingCode, readOnly, flus
 }) {
   const t = useTranslations('editor.fem');
   const format = useFormatter();
-  const [code, setCode] = useState<AnalysisDesignCode>(buildingCode === 'ACI-318' ? 'ACI-318' : 'NSR-10');
+  const [selectedCode, setSelectedCode] = useState<AnalysisDesignCode>();
+  const code = selectedCode ?? (buildingCode === 'ACI-318' ? 'ACI-318' : 'NSR-10');
   const [refresh, setRefresh] = useState(0);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [run, setRun] = useState<AnalysisRun>();
@@ -119,7 +120,7 @@ export function FemWorkspace({ projectId, revision, buildingCode, readOnly, flus
           <div className="flex flex-wrap items-end gap-2">
             <label className="grid gap-1 text-xs font-semibold text-slate-300">
               {t('designCode')}
-              <select className={selectClass} value={code} disabled={pending !== null} onChange={(event) => setCode(event.target.value === 'ACI-318' ? 'ACI-318' : 'NSR-10')}>
+              <select className={selectClass} value={code} disabled={pending !== null} onChange={(event) => setSelectedCode(event.target.value === 'ACI-318' ? 'ACI-318' : 'NSR-10')}>
                 <option value="NSR-10">NSR-10</option>
                 <option value="ACI-318">ACI-318</option>
               </select>
