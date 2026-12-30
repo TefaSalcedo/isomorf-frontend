@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { createColumn, createJoist, createMatFoundation, createSlab, createStair, createWall } from '@/lib/editor/elements';
 import type { ProjectElement } from '@/types/project';
-import { applyElementChanges } from './use-editor-state';
+import { applyElementChanges, propagateEndpointChange } from './use-editor-state';
+
+describe('propagateEndpointChange', () => {
+  it.each(['ground', null])('only propagates to shared endpoints on story %s', (level_id) => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 100, y: 0 };
+    const moved = { x: 150, y: 0 };
+    const source = createWall('source', 'project', start, end, { level_id });
+    const adjacent = createWall('adjacent', 'project', end, { x: 200, y: 0 }, { level_id });
+    const upstairs = { ...adjacent, id: 'upstairs', properties: { ...adjacent.properties, level_id: 'upper' } };
+    const result = propagateEndpointChange([source, adjacent, upstairs], source, start, end, start, moved);
+    expect(result[1]).toMatchObject({ x1: 150, length: 50 });
+    expect(result[2]).toBe(upstairs);
+    expect(propagateEndpointChange([], source, start, end, start, moved)).toEqual([]);
+  });
+});
 
 describe('applyElementChanges', () => {
   const start = { x: 0, y: 0 };

@@ -215,16 +215,16 @@ function replaceInArray<T extends ProjectElement>(arr: T[], id: string, next: T)
   return arr.map((el) => (el.id === id ? next : el));
 }
 
-function propagateEndpointChange(
+export function propagateEndpointChange(
   elements: ProjectElement[],
-  changedId: string,
+  changed: ProjectElement,
   oldStart: Point,
   oldEnd: Point,
   newStart: Point,
   newEnd: Point,
 ): ProjectElement[] {
   return elements.map((el) => {
-    if (el.id === changedId) return el;
+    if (el.id === changed.id || (el.properties.level_id ?? null) !== (changed.properties.level_id ?? null)) return el;
     // Elements whose x1..x2 are derived geometry (polyline bbox, arc chord,
     // circle radius point) must not participate in shared-endpoint propagation.
     const mode = drawModeOf(el.element_type);
@@ -1239,7 +1239,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         const newStart = { x: action.element.x1, y: action.element.y1 };
         const newEnd = { x: action.element.x2, y: action.element.y2 };
         if (!pointsEqual(oldStart, newStart) || !pointsEqual(oldEnd, newEnd)) {
-          elements = propagateEndpointChange(elements, previous.id, oldStart, oldEnd, newStart, newEnd);
+          elements = propagateEndpointChange(elements, previous, oldStart, oldEnd, newStart, newEnd);
         }
       }
       return { ...state, elements, dirty: true };
@@ -1273,7 +1273,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       const newEnd = { x: next.x2, y: next.y2 };
       let nextElements = replaceInArray(state.elements, action.id, next);
       if (drawModeOf(el.element_type) === 'line' || drawModeOf(el.element_type) === 'point') {
-        nextElements = propagateEndpointChange(nextElements, action.id, oldStart, oldEnd, newStart, newEnd);
+        nextElements = propagateEndpointChange(nextElements, el, oldStart, oldEnd, newStart, newEnd);
       }
       return {
         ...state,
