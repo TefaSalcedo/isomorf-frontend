@@ -46,6 +46,7 @@ const TOOL_COMMANDS: { id: Tool; keywords: string[]; dimKind?: DimKind }[] = [
   { id: 'pile', keywords: ['pile', 'pilote', 'pi', 'piling'] },
   { id: 'slab', keywords: ['slab', 'losa', 'loseta', 's', 'floor slab', 'placa'] },
   { id: 'footing', keywords: ['footing', 'zapata', 'cimentacion', 'cimentación', 'foundation', 'z', 'spread footing'] },
+  { id: 'mat_foundation', keywords: ['mat foundation', 'raft foundation', 'losa de cimentación', 'losa de cimentacion', 'mat'] },
   { id: 'stair', keywords: ['stair', 'escalera', 'stairs', 'esc', 'escaleras'] },
   { id: 'ramp', keywords: ['ramp', 'rampa', 'rm'] },
   { id: 'opening', keywords: ['opening', 'hueco', 'abertura', 'o', 'shaft', 'ducto'] },

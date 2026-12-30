@@ -75,6 +75,7 @@ function typeColor(element: ProjectElement): string {
     case 'pile': return '#f97316';
     case 'slab': return '#334155';
     case 'footing': return '#b45309';
+    case 'mat_foundation': return '#818cf8';
     case 'stair': return '#34d399';
     case 'ramp': return '#f472b6';
     case 'opening': return '#94a3b8';
@@ -126,6 +127,7 @@ function fillFor(element: ProjectElement): string | null {
   switch (element.element_type) {
     case 'slab': return 'rgba(51, 65, 85, 0.45)';
     case 'footing': return 'rgba(180, 83, 9, 0.30)';
+    case 'mat_foundation': return 'rgba(99, 102, 241, 0.17)';
     case 'stair': return 'rgba(52, 211, 153, 0.12)';
     case 'ramp': return 'rgba(244, 114, 182, 0.12)';
     case 'opening': return 'rgba(11, 17, 32, 0.6)';
@@ -263,6 +265,7 @@ function editPromptKey(edit: EditSession): string {
 
 export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, activeDimStyleId, actions, stageRef }: CanvasStageProps) {
   const t = useTranslations('editor.canvas');
+  const tt = useTranslations('editor.tools');
   const te = useTranslations('editor.edit');
   const { ref, size } = useContainerSize();
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -1419,6 +1422,7 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
                 const r = rectOf(el);
                 const fill = fillFor(el);
                 const isOpening = el.element_type === 'opening';
+                const isMat = el.element_type === 'mat_foundation';
                 const cx = r.x + r.w / 2;
                 const cy = r.y + r.h / 2;
                 const deg = (el.rotation * 180) / Math.PI;
@@ -1435,7 +1439,7 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
                       fill={selected ? 'rgba(34, 211, 238, 0.14)' : fill ?? 'rgba(148, 163, 184, 0.12)'}
                       stroke={stroke}
                       strokeWidth={resolved.width ?? (isOpening ? 1.5 : 2)}
-                      dash={resolved.dash ?? (isOpening || el.element_type === 'footing' ? [8, 4] : undefined)}
+                      dash={resolved.dash ?? (isMat ? [12, 4, 3, 4] : isOpening || el.element_type === 'footing' ? [8, 4] : undefined)}
                       opacity={(locked ? 0.45 : 1) * ghostDim}
                       draggable={draggable}
                       onDragEnd={(e) => handleElementDragEnd(e, el, { x: cx, y: cy })}
@@ -1453,12 +1457,13 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
                           <Line points={[-r.w / 2, r.h / 2, r.w / 2, -r.h / 2]} stroke={stroke} strokeWidth={1} opacity={0.6} listening={false} />
                         </>
                       )}
-                      {el.element_type === 'footing' && (
+                      {(el.element_type === 'footing' || isMat) && (
                         <>
                           <Line points={[-r.w / 2, -r.h / 2, r.w / 2, r.h / 2]} stroke={stroke} strokeWidth={1} dash={[4, 4]} opacity={0.5} listening={false} />
                           <Line points={[-r.w / 2, r.h / 2, r.w / 2, -r.h / 2]} stroke={stroke} strokeWidth={1} dash={[4, 4]} opacity={0.5} listening={false} />
                         </>
                       )}
+                      {isMat && <Text x={-r.w / 2} y={-r.h / 2 + 3 / zoom} width={r.w} align="center" fill={stroke} fontSize={11 / zoom} text={tt('mat_foundation')} opacity={ghostDim} />}
                     </Group>
                   </Fragment>
                 );

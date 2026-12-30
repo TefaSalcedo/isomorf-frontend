@@ -2,7 +2,7 @@ import { getOrCreateDeviceIdentity, regenerateDeviceIdentity, signDeviceRequest 
 import type { DeviceSession, User } from '@/types/auth';
 import type { Folder } from '@/types/folder';
 import type { InvitePreview, ProjectShare, Team, TeamDetail, TeamInviteCreated, TeamMember, TeamRole } from '@/types/team';
-import type { ElementLoad, LoadCase } from '@/types/structural-load';
+import type { ElementLoad, ElementLoadCreate, ElementLoadUpdate, LoadCase, LoadCaseCreate, LoadCaseUpdate } from '@/types/structural-load';
 import type { BlockCreatePayload, BlockDefinition, CatalogPresets, DesignSettings, DocumentState, ElementType, HistoryResponse, Material, Project, ProjectElement, Section, SectionShape, MaterialCategory } from '@/types/project';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
@@ -68,10 +68,12 @@ export const api = {
   deleteFolder: (id: string) => request<void>(`/api/folders/${id}`, { method: 'DELETE' }, true),
   project: (id: string) => request<Project>(`/api/projects/${id}`),
   loadCases: (id: string) => request<LoadCase[]>(`/api/projects/${id}/load-cases`),
-  createLoadCase: (id: string, payload: { name: string; category?: string }) => request<LoadCase>(`/api/projects/${id}/load-cases`, { method: 'POST', body: JSON.stringify(payload) }, true),
+  createLoadCase: (id: string, payload: LoadCaseCreate) => request<LoadCase>(`/api/projects/${id}/load-cases`, { method: 'POST', body: JSON.stringify(payload) }, true),
+  updateLoadCase: (projectId: string, loadCaseId: string, payload: LoadCaseUpdate) => request<LoadCase>(`/api/projects/${projectId}/load-cases/${loadCaseId}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
+  deleteLoadCase: (projectId: string, loadCaseId: string) => request<void>(`/api/projects/${projectId}/load-cases/${loadCaseId}`, { method: 'DELETE' }, true),
   loads: (id: string) => request<ElementLoad[]>(`/api/projects/${id}/loads`),
-  createLoad: (id: string, payload: Omit<ElementLoad, 'id' | 'created_at'>) => request<ElementLoad>(`/api/projects/${id}/loads`, { method: 'POST', body: JSON.stringify(payload) }, true),
-  updateLoad: (projectId: string, loadId: string, payload: Partial<Omit<ElementLoad, 'id' | 'created_at'>>) => request<ElementLoad>(`/api/projects/${projectId}/loads/${loadId}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
+  createLoad: (id: string, payload: ElementLoadCreate) => request<ElementLoad>(`/api/projects/${id}/loads`, { method: 'POST', body: JSON.stringify(payload) }, true),
+  updateLoad: (projectId: string, loadId: string, payload: ElementLoadUpdate) => request<ElementLoad>(`/api/projects/${projectId}/loads/${loadId}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
   deleteLoad: (projectId: string, loadId: string) => request<void>(`/api/projects/${projectId}/loads/${loadId}`, { method: 'DELETE' }, true),
   createProject: (payload: { name: string; description: string }) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(payload) }, true),
   updateProject: (id: string, payload: Partial<{ name: string; description: string; design_settings: DesignSettings }>) => request<Project>(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),

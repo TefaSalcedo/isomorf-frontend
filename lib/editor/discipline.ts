@@ -4,7 +4,7 @@ export const DISCIPLINE_VIEWS = ['architecture', 'structure', 'unified'] as cons
 export type DisciplineView = (typeof DISCIPLINE_VIEWS)[number];
 export type ElementDiscipline = 'architecture' | 'structure' | 'shared';
 
-const STRUCTURAL_TYPES = new Set<ElementType>(['column', 'beam', 'joist', 'grade_beam', 'brace', 'footing', 'pile']);
+const STRUCTURAL_TYPES = new Set<ElementType>(['column', 'beam', 'joist', 'grade_beam', 'brace', 'footing', 'pile', 'mat_foundation']);
 const SHARED_TYPES = new Set<ElementType>(['slab', 'stair', 'opening', 'wall']);
 
 export function disciplineForType(type: ElementType): ElementDiscipline {

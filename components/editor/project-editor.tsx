@@ -545,9 +545,9 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
         </div>
       </div>
       <div className="flex min-h-0 flex-1">
-        {!state.cleanMode && !compact && sidebar}
+        {!state.cleanMode && !compact && activeView !== 'loads' && sidebar}
         <div className="relative min-h-0 flex-1">{canvas}</div>
-        {!state.cleanMode && !compact && (
+        {!state.cleanMode && !compact && activeView !== 'loads' && (
           <aside className="w-72 shrink-0 overflow-y-auto border-l border-slate-800 bg-slate-950">
             {rightPanel}
           </aside>

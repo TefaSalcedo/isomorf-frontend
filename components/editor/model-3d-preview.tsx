@@ -11,6 +11,7 @@ import type {
   BraceElement,
   ColumnElement,
   FootingElement,
+  MatFoundationElement,
   JoistElement,
   GradeBeamElement,
   OpeningElement,
@@ -163,15 +164,17 @@ function SlabMesh({ slab, selected, onSelect }: { slab: SlabElement } & Selectab
   );
 }
 
-function FootingMesh({ footing, selected, onSelect }: { footing: FootingElement } & Selectable) {
-  const { x, z } = planCenter(footing);
-  const { w, d } = planSize(footing);
-  const { depth, top_elevation } = footing.properties;
+function FoundationPlateMesh({ element, selected, onSelect }: { element: FootingElement | MatFoundationElement } & Selectable) {
+  const { x, z } = planCenter(element);
+  const { w, d } = planSize(element);
+  const { depth, top_elevation } = element.properties;
+  const isMat = element.element_type === 'mat_foundation';
+  const color = isMat ? '#64748b' : '#92400e';
 
   return (
-    <Mesh position={[x, top_elevation - depth / 2, z]} selected={selected} onSelect={onSelect}>
+    <Mesh position={[x, top_elevation - depth / 2, z]} rotation={[0, isMat ? element.rotation : 0, 0]} selected={selected} onSelect={onSelect}>
       <boxGeometry args={[w, depth, d]} />
-      <meshStandardMaterial color={selected ? SELECT_COLOR : '#92400e'} />
+      <meshStandardMaterial color={selected ? SELECT_COLOR : color} />
     </Mesh>
   );
 }
@@ -299,7 +302,8 @@ function ElementMesh({ element, discipline, selectedIds, onSelectElement }: { el
     case 'slab':
       return <SlabMesh slab={element as SlabElement} {...props} />;
     case 'footing':
-      return <FootingMesh footing={element as FootingElement} {...props} />;
+    case 'mat_foundation':
+      return <FoundationPlateMesh element={element} {...props} />;
     case 'stair':
       return <StairMesh stair={element as StairElement} {...props} />;
     case 'ramp':

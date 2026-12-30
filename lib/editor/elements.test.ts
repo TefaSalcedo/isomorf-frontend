@@ -6,6 +6,7 @@ import {
   createColumn,
   createDoor,
   createFooting,
+  createMatFoundation,
   createGradeBeam,
   createJoist,
   createOpening,
@@ -190,6 +191,14 @@ describe('createPile', () => {
 });
 
 describe('rect factories', () => {
+  it('creates a mat foundation with bounds, thickness and soil defaults', () => {
+    const mat = createMatFoundation('mat1', 'p1', { x: 400, y: 150 }, { x: 100, y: 50 });
+    expect(mat).toMatchObject({
+      element_type: 'mat_foundation', x1: 100, y1: 50, x2: 400, y2: 150,
+      properties: { depth: 0.5, top_elevation: 0, foundation_subtype: 'mat_foundation', subgrade_modulus_ks: 25000, q_adm: 200 },
+    });
+  });
+
   it('creates a slab normalized from inverted corners', () => {
     const slab = createSlab('s1', 'p1', { x: 300, y: 200 }, { x: 0, y: 0 });
     expect(slab.element_type).toBe('slab');

@@ -15,6 +15,7 @@ import type {
   PileElement,
   SlabElement,
   FootingElement,
+  MatFoundationElement,
   StairElement,
   RampElement,
   OpeningElement,
@@ -67,6 +68,7 @@ export const DRAW_MODE: Record<ElementType, DrawMode> = {
   pile: 'point',
   slab: 'rect',
   footing: 'rect',
+  mat_foundation: 'rect',
   stair: 'rect',
   ramp: 'rect',
   opening: 'rect',
@@ -159,6 +161,8 @@ export function defaultPropertiesFor(type: ElementType): Record<string, unknown>
       return { thickness: SLAB_DEFAULT_THICKNESS, slab_type: 'solid', top_elevation: BEAM_DEFAULT_ELEVATION, diaphragm: 'none' };
     case 'footing':
       return { depth: FOOTING_DEFAULT_DEPTH, top_elevation: 0 };
+    case 'mat_foundation':
+      return { depth: 0.5, top_elevation: 0, foundation_subtype: 'mat_foundation', subgrade_modulus_ks: 25000, q_adm: 200 };
     case 'stair':
       return { step_count: 14, tread: STAIR_DEFAULT_TREAD, riser: STAIR_DEFAULT_RISER, base_elevation: 0, run_axis: 'x' };
     case 'ramp':
@@ -439,7 +443,7 @@ export function createPile(
   };
 }
 
-function createRect<T extends SlabElement | FootingElement | StairElement | RampElement | OpeningElement>(
+function createRect<T extends SlabElement | FootingElement | MatFoundationElement | StairElement | RampElement | OpeningElement>(
   type: T['element_type'],
   id: string,
   projectId: string,
@@ -456,6 +460,7 @@ function createRect<T extends SlabElement | FootingElement | StairElement | Ramp
 
 export const createSlab = (id: string, projectId: string, start: { x: number; y: number }, end: { x: number; y: number }): SlabElement => createRect<SlabElement>('slab', id, projectId, start, end);
 export const createFooting = (id: string, projectId: string, start: { x: number; y: number }, end: { x: number; y: number }): FootingElement => createRect<FootingElement>('footing', id, projectId, start, end);
+export const createMatFoundation = (id: string, projectId: string, start: PlanPoint, end: PlanPoint): MatFoundationElement => createRect<MatFoundationElement>('mat_foundation', id, projectId, start, end);
 export const createStair = (id: string, projectId: string, start: { x: number; y: number }, end: { x: number; y: number }): StairElement => createRect<StairElement>('stair', id, projectId, start, end);
 export const createRamp = (id: string, projectId: string, start: { x: number; y: number }, end: { x: number; y: number }): RampElement => createRect<RampElement>('ramp', id, projectId, start, end);
 export const createOpening = (id: string, projectId: string, start: { x: number; y: number }, end: { x: number; y: number }): OpeningElement => createRect<OpeningElement>('opening', id, projectId, start, end);

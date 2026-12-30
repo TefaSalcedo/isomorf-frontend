@@ -44,7 +44,7 @@ function isLineType(type: ElementType): boolean {
 }
 
 function isRectType(type: ElementType): boolean {
-  return type === 'slab' || type === 'footing' || type === 'stair' || type === 'ramp' || type === 'opening'
+  return type === 'slab' || type === 'footing' || type === 'mat_foundation' || type === 'stair' || type === 'ramp' || type === 'opening'
     || type === 'ellipse' || type === 'rectangle' || type === 'hatch';
 }
 

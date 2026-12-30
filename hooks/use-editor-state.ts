@@ -10,6 +10,7 @@ import {
   createDoor,
   createEllipse,
   createFooting,
+  createMatFoundation,
   createGradeBeam,
   createHatch,
   createJoist,
@@ -384,8 +385,8 @@ export function applyElementChanges(
     }
   }
   if (mode === 'rect' && changes.properties) {
-    const widthM = (changes.properties as Record<string, unknown>).width;
-    const depthM = (changes.properties as Record<string, unknown>).depth;
+    const widthM = next.element_type !== 'stair' ? (changes.properties as Record<string, unknown>).width : undefined;
+    const depthM = next.element_type !== 'mat_foundation' ? (changes.properties as Record<string, unknown>).depth : undefined;
     if (typeof widthM === 'number' || typeof depthM === 'number') {
       const size = Math.abs(next.x2 - next.x1);
       const depth = Math.abs(next.y2 - next.y1);
@@ -615,6 +616,8 @@ function makeElementFromDraft(draft: DraftState, projectId: string, close = fals
       return createSlab(id, projectId, start, end);
     case 'footing':
       return createFooting(id, projectId, start, end);
+    case 'mat_foundation':
+      return createMatFoundation(id, projectId, start, end);
     case 'stair':
       return createStair(id, projectId, start, end);
     case 'ramp':

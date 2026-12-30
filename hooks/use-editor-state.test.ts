@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { createColumn } from '@/lib/editor/elements';
+import { createColumn, createMatFoundation, createStair } from '@/lib/editor/elements';
 import type { ProjectElement } from '@/types/project';
 import { applyElementChanges } from './use-editor-state';
 
 describe('applyElementChanges', () => {
+  it('does not resize the drawn footprint when editing mat thickness or structural stair width', () => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 400, y: 200 };
+    const mat = createMatFoundation('mat', 'project-1', start, end);
+    const stair = createStair('stair', 'project-1', start, end);
+    expect(applyElementChanges(mat, { properties: { ...mat.properties, depth: 0.7 } }, [mat]))
+      .toMatchObject({ x2: 400, y2: 200, properties: { depth: 0.7 } });
+    expect(applyElementChanges(stair, { properties: { ...stair.properties, width: 2000 } }, [stair]))
+      .toMatchObject({ x2: 400, y2: 200, properties: { width: 2000 } });
+  });
+
   it('preserves text rotation when its position changes and retains column behavior', () => {
     const text = {
       id: 'text-1',
