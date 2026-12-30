@@ -23,7 +23,7 @@ COPY . .
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV CI=true
-RUN pnpm exec next build
+RUN mkdir -p public && pnpm exec next build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
