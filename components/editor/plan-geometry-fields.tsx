@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import type { DesignSettings, DiscretizationConfig, HostedOpeningProperties, ProjectElement } from '@/types/project';
-import { isHostedOpening, isOpeningHost, isStoryId, openingDimensions } from '@/lib/editor/plan-geometry';
+import { isHostedOpening, isOpeningHost, isStoryId, openingDimensions, wallOpeningLocalStart } from '@/lib/editor/plan-geometry';
 
 const input = 'w-full min-w-0 rounded border border-slate-700 bg-slate-950 p-1.5 text-xs text-slate-100';
 
@@ -34,7 +34,7 @@ export function PlanGeometryFields({ element, elements, settings, change }: {
       patch.shape = element.properties.shape ?? 'rectangle';
       patch.purpose = element.properties.purpose ?? (element.element_type === 'opening' ? 'other' : element.element_type);
       patch.level_id = chosen.properties.level_id ?? element.properties.level_id;
-      patch.local_s = null;
+      patch.local_s = chosen.element_type === 'wall' ? wallOpeningLocalStart(element, chosen) : null;
     }
     change(patch);
   }

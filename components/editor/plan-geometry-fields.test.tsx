@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/lib/i18n/locale-context';
 import { createBeam, createOpening, createSlab, createWall } from '@/lib/editor/elements';
+import { wallOpeningProfile } from '@/lib/editor/plan-geometry';
 import { PlanGeometryFields } from './plan-geometry-fields';
 
 afterEach(cleanup);
@@ -30,4 +31,18 @@ it('lists only local walls and slabs and updates both host fields', () => {
   expect(change).toHaveBeenLastCalledWith({ width_bo: 90 });
   fireEvent.change(screen.getByRole('combobox', { name: 'Story level' }), { target: { value: 'ground-floor' } });
   expect(change).toHaveBeenLastCalledWith({ level_id: 'ground-floor' });
+});
+
+it('anchors a newly linked opening at a fixed distance along its wall', () => {
+  const wall = createWall('wall', 'project', { x: 0, y: 0 }, { x: 300, y: 0 });
+  const opening = createOpening('opening', 'project', { x: 100, y: 0 }, { x: 150, y: 30 });
+  opening.properties.width_bo = 50;
+  const change = vi.fn();
+  render(<LocaleProvider><PlanGeometryFields element={opening} elements={[wall]} settings={{}} change={change} /></LocaleProvider>);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Opening host' }), { target: { value: 'wall' } });
+  const patch = change.mock.calls[0][0];
+  expect(patch).toMatchObject({ host_id: 'wall', host_type: 'wall', local_s: 100 });
+  const moved = { ...wall, x1: 200, x2: 500 };
+  expect(wallOpeningProfile({ ...opening, properties: { ...opening.properties, ...patch } }, moved).map((point) => point.x))
+    .toEqual([100, 150, 150, 100]);
 });

@@ -157,13 +157,17 @@ export function openingDimensions(opening: HostedOpening, host?: OpeningHost) {
   return { width, height, sill };
 }
 
-export function wallOpeningProfile(opening: HostedOpening, host: WallElement): Point[] {
+export function wallOpeningLocalStart(opening: HostedOpening, host: WallElement): number {
   const a = { x: host.x1, y: host.y1 };
   const b = { x: host.x2, y: host.y2 };
-  const { width, height, sill } = openingDimensions(opening, host);
   const projected = projectPointOnSegment({ x: (opening.x1 + opening.x2) / 2, y: (opening.y1 + opening.y2) / 2 }, a, b).point;
-  const s = opening.properties.local_s ?? Math.max(0, distance(a, projected) - width / 2);
-  const w = distance(a, b);
+  return Math.max(0, distance(a, projected) - openingDimensions(opening, host).width / 2);
+}
+
+export function wallOpeningProfile(opening: HostedOpening, host: WallElement): Point[] {
+  const { width, height, sill } = openingDimensions(opening, host);
+  const s = opening.properties.local_s ?? wallOpeningLocalStart(opening, host);
+  const w = Math.hypot(host.x2 - host.x1, host.y2 - host.y1);
   const h = (host.properties.height_hw ?? host.properties.height ?? 2.5) * 100;
   if (opening.properties.shape === 'polygon' && (opening.properties.polygon?.outer_ring?.length ?? 0) >= 3) {
     const ring = opening.properties.polygon!.outer_ring!;
