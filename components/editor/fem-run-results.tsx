@@ -49,14 +49,16 @@ function ResultsTable({ title, headings, rows }: {
   );
 }
 
-function governingCombinations(check: ConcreteCheck) {
+function governingCombinations(check: ConcreteCheck, resultIds: ReadonlySet<string>) {
   const details = check.details;
   const candidates = [{ ratio: details?.shear?.shear_dcr, combination: details?.shear?.combination }];
   if (details && 'flexure' in details) {
     for (const flexure of [details.flexure?.positive, details.flexure?.negative]) {
       candidates.push({ ratio: flexure?.flexure_dcr, combination: flexure?.combination });
     }
-    candidates.push({ ratio: details.service_deflection?.live_dcr, combination: 'S-L' });
+    if (resultIds.has('S-L') || (details.service_deflection?.live_dcr ?? 0) > 0) {
+      candidates.push({ ratio: details.service_deflection?.live_dcr, combination: 'S-L' });
+    }
   }
   if (details && 'pm_interaction' in details && details.pm_interaction?.verified) {
     candidates.push({ ratio: details.pm_interaction.pm_dcr, combination: details.pm_interaction.combination });
@@ -71,16 +73,17 @@ export function FemRunResults({ run, runDate }: { run: AnalysisRun; runDate: str
   const { summary, results, analytical_model: model } = run;
   const combinations = results?.combinations ?? [];
   const checks = results?.concrete_checks ?? [];
-  const governing = [...new Set(checks
-    .filter((check) => check.governing_dcr === summary?.governing_dcr)
-    .flatMap(governingCombinations))]
-    .filter((id) => combinations.some((result) => result.combination?.id === id));
+  const resultIds = new Set(combinations.flatMap(({ combination }) => combination ? [combination.id] : []));
+  const checkCombinations = checks.map((check) => [...new Set(governingCombinations(check, resultIds))]);
+  const governing = [...new Set(checks.flatMap((check, index) =>
+    check.governing_dcr === summary?.governing_dcr ? checkCombinations[index] : []))];
+  const options = [...new Set([...resultIds, ...checkCombinations.flat()])];
   const failing = checks.filter((check) => check.passed === false).map((check) => check.element_id);
   const [selected, setSelected] = useState('');
   const [selectedMember, setSelectedMember] = useState('');
-  const combo = combinations.find(({ combination }) => combination?.id === selected)
-    ?? combinations.find(({ combination }) => combination?.id === governing[0])
-    ?? combinations[0];
+  const selectedCombination = options.includes(selected) ? selected
+    : governing.find((id) => resultIds.has(id)) ?? options[0];
+  const combo = combinations.find(({ combination }) => combination?.id === selectedCombination);
   const members = combo?.members ?? [];
   const member = members.find((entry) => entry.element_id === selectedMember) ?? members[0];
   const number = (value?: number | null) => typeof value === 'number' && Number.isFinite(value)
@@ -90,7 +93,7 @@ export function FemRunResults({ run, runDate }: { run: AnalysisRun; runDate: str
     const analyticalMember = model?.members?.find((entry) => entry.element_id === id);
     return analyticalMember ? t('memberLabel', { type: t(`memberTypes.${analyticalMember.element_type}`), id: id.slice(0, 8) }) : id;
   };
-  const checkRows = checks.map((check) => ({
+  const checkRows = checks.map((check, index) => ({
     key: check.element_id,
     label: (
       <details className="min-w-28">
@@ -101,7 +104,7 @@ export function FemRunResults({ run, runDate }: { run: AnalysisRun; runDate: str
     ),
     cells: [
       check.code_references?.join(' · ') || '—',
-      [...new Set(governingCombinations(check))].filter((id) => combinations.some((result) => result.combination?.id === id)).join(', ') || '—',
+      checkCombinations[index].join(', ') || '—',
       number(check.governing_dcr),
       <FemVerdict key="verdict" value={check.passed} />,
     ],
@@ -131,14 +134,16 @@ export function FemRunResults({ run, runDate }: { run: AnalysisRun; runDate: str
         <ul className="list-disc space-y-1 pl-4 text-xs text-slate-400">{summary.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
       )}
 
-      {combo?.combination ? (
+      {selectedCombination && (
+        <label className="grid w-fit gap-1 text-xs font-semibold text-slate-300">
+          {t('resultCombination')}
+          <select value={selectedCombination} onChange={(event) => setSelected(event.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100">
+            {options.map((id) => <option key={id}>{id}</option>)}
+          </select>
+        </label>
+      )}
+      {combo ? (
         <>
-          <label className="grid w-fit gap-1 text-xs font-semibold text-slate-300">
-            {t('resultCombination')}
-            <select value={combo.combination.id} onChange={(event) => setSelected(event.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100">
-              {combinations.map(({ combination }) => <option key={combination.id}>{combination.id}</option>)}
-            </select>
-          </label>
           <div className="grid gap-4 xl:grid-cols-2">
             <ResultsTable title={t('displacements')} headings={[t('node'), 'ux (m)', 'uy (m)', 'rz (rad)']}
               rows={Object.entries(combo.displacements ?? {}).map(([node, row]) => ({

@@ -112,8 +112,33 @@ describe('FEM workspace', () => {
     expect(screen.getByRole('button', { name: 'Run analysis' })).toBeDisabled();
     await user.click(await screen.findByRole('button', { name: /ACI-318 · Revision 1/ }));
     expect(await screen.findByRole('table', { name: 'ACI 318-19 design checks' })).toBeInTheDocument();
+    const checks = within(screen.getByRole('table', { name: 'ACI 318-19 design checks' }));
+    expect(checks.getByRole('cell', { name: 'U2' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Result combination')).toHaveValue('U2');
     expect(screen.getByText('No combination results were returned for this run.')).toBeInTheDocument();
     expect(api.analysisRun).toHaveBeenCalledWith('project-1', previousSummary.id);
+  });
+
+  it('keeps the saved run governing combination when only other solver results are available', async () => {
+    const { id, project_id, document_revision, design_code, status, summary, created_at } = currentRun;
+    vi.mocked(api.analysisRuns).mockResolvedValue([{ id, project_id, document_revision, design_code, status, summary, created_at }]);
+    vi.mocked(api.analysisRun).mockResolvedValue({
+      ...currentRun,
+      results: {
+        ...currentRun.results,
+        combinations: currentRun.results.combinations.filter(({ combination }) => combination.id === 'S-L'),
+      },
+    });
+    const user = mount();
+    await user.click(await screen.findByRole('button', { name: /NSR-10 · Revision 1/ }));
+    expect(screen.getByText('Governing combination').nextElementSibling).toHaveTextContent('U2');
+    const selector = screen.getByLabelText('Result combination');
+    expect(within(selector).getAllByRole('option').map((option) => option.textContent)).toEqual(['S-L', 'U2']);
+    expect(selector).toHaveValue('S-L');
+    expect(screen.getByRole('table', { name: 'Nodal displacements' })).toBeInTheDocument();
+    await user.selectOptions(selector, 'U2');
+    expect(screen.getByText('No combination results were returned for this run.')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Nodal displacements' })).not.toBeInTheDocument();
   });
 
   it('shows errors and empty states and retries previews', async () => {
