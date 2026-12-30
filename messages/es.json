@@ -506,7 +506,7 @@
       },
       "layers": {
         "title": "Capas del plano 2D",
-        "subtitle": "Los elementos nuevos se dibujan en la capa activa. Renombra, cambia el color, oculta o bloquea cada capa.",
+        "subtitle": "Los elementos nuevos usan su capa predeterminada salvo que esté activa una capa personalizada. Renombra, cambia el color, oculta o bloquea cada capa.",
         "newLayer": "Nueva capa",
         "layerColor": "Color de {name}",
         "colorInputLabel": "Color de la capa {name}",
@@ -722,6 +722,20 @@
     },
     "defaults": {
       "projectName": "Sin nombre"
+    },
+    "discipline": {
+      "label": "Disciplina del modelo",
+      "views": {
+        "architecture": "Arquitectura",
+        "structure": "Estructura",
+        "unified": "Unificada (Arq + Est)"
+      },
+      "plans": {
+        "architecture": "Planta arquitectónica",
+        "structure": "Planta estructural",
+        "unified": "Planta de coordinación"
+      },
+      "visibleCount": "{count, plural, one {# elemento visible} other {# elementos visibles}}"
     },
     "canvas": {
       "annotationEditor": "Texto de anotación",

@@ -20,7 +20,7 @@ import {
   drawModeOf,
 } from '@/lib/editor/elements';
 import { snapForWall, snapPixelsForZoom, snapToNearest } from '@/lib/editor/snapping';
-import { isElementLocked, isElementVisible, layerOf, resolveLineStyle } from '@/lib/editor/layers';
+import { isElementLocked, isElementVisibleInDiscipline, layerOf, resolveLineStyle } from '@/lib/editor/layers';
 import { annotationHitBounds, blockById, createBlockRef, instantiateBlock } from '@/lib/editor/blocks';
 import type { PlanLayer } from '@/types/project';
 import {
@@ -368,7 +368,7 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
     finishAnnotationEditorRef.current = () => finishAnnotationEditor();
   });
 
-  useEffect(() => () => finishAnnotationEditorRef.current(), []);
+  useEffect(() => () => finishAnnotationEditorRef.current(), [state.discipline]);
 
   /** Drop any half-typed numeric text — a click consumes or abandons it. */
   const clearLengthBuffer = () => {
@@ -484,7 +484,7 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
           if (current.tool === 'dimension' && (current.dimKind === 'radial' || current.dimKind === 'diameter')) {
             const hit = pickElementAt(
               point,
-              current.elements.filter((element) => isElementVisible(element, current.layers)),
+              current.elements.filter((element) => isElementVisibleInDiscipline(element, current.layers, current.discipline)),
               8 / Math.max(0.1, current.viewport.zoom),
               (element) => element.element_type === 'circle' || element.element_type === 'arc',
             );
@@ -574,8 +574,8 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
   }, [actions, annotationScale, displayUnit]);
 
   const visibleElements = useMemo(
-    () => state.elements.filter((el) => isElementVisible(el, state.layers)),
-    [state.elements, state.layers],
+    () => state.elements.filter((el) => isElementVisibleInDiscipline(el, state.layers, state.discipline)),
+    [state.elements, state.layers, state.discipline],
   );
 
   const intersections = useMemo(() => {
@@ -868,8 +868,8 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
   function handleGripDragEnd(e: any, element: ProjectElement, grip: Grip) {
     const rawPoint = e.target.position() as Point;
     const snap = element.element_type === 'wall'
-      ? snapForWall(rawPoint, state.elements, zoom, 1, element.id)
-      : snapToNearest(rawPoint, state.elements, zoom, 1, element.id);
+      ? snapForWall(rawPoint, visibleElements, zoom, 1, element.id)
+      : snapToNearest(rawPoint, visibleElements, zoom, 1, element.id);
     const next = applyGrip(element, grip, snap?.point ?? rawPoint);
     if (next !== element) actions.replaceElement(next);
     e.target.position({ x: grip.point.x, y: grip.point.y });
@@ -1018,7 +1018,7 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
     >
       <p id="canvas-2d-help" className="sr-only">{t('help2d')}</p>
       <p className="sr-only" role="status" aria-live="polite">
-        {t('status', { elements: state.elements.length, selected: state.selectedIds.length })}
+        {t('status', { elements: visibleElements.length, selected: state.selectedIds.length })}
       </p>
       {size.width > 0 && size.height > 0 && (
         <Stage

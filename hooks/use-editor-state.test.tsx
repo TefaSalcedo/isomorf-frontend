@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { LocaleProvider } from '@/lib/i18n/locale-context';
+import { createColumn, createLine } from '@/lib/editor/elements';
 import type { ArcElement, CircleElement, PolylineElement, Project } from '@/types/project';
 import { useEditorState } from './use-editor-state';
 
@@ -23,6 +24,97 @@ function wrapper({ children }: { children: ReactNode }) {
 function renderEditor() {
   return renderHook(() => useEditorState(project), { wrapper });
 }
+
+describe('discipline views', () => {
+  it('keeps compatible tools in the view and widens to Unified for a hidden tool', () => {
+    const { result } = renderEditor();
+    const { actions } = result.current;
+    expect(result.current.state.discipline).toBe('unified');
+    act(() => {
+      actions.setDiscipline('architecture');
+      actions.setTool('wall');
+    });
+    expect(result.current.state.discipline).toBe('architecture');
+    act(() => actions.setTool('column'));
+    expect(result.current.state.discipline).toBe('unified');
+    act(() => {
+      actions.setDiscipline('structure');
+      actions.armDimension('linear');
+    });
+    expect(result.current.state.discipline).toBe('unified');
+    expect(result.current.state.dirty).toBe(false);
+    expect(result.current.state.elements).toEqual([]);
+  });
+
+  it('places drawing types on their default layer without moving existing elements', () => {
+    const { result } = renderEditor();
+    const { actions } = result.current;
+    act(() => {
+      actions.setDiscipline('structure');
+      actions.setTool('column');
+      actions.beginDraft({ x: 100, y: 100 });
+      actions.commitDraft();
+    });
+    expect(result.current.state.elements[0].properties.layer_id).toBe('structure');
+    expect(result.current.state.selectedIds).toHaveLength(1);
+    act(() => actions.setDiscipline('architecture'));
+    expect(result.current.state.selectedIds).toEqual([]);
+    expect(result.current.state.elements[0].properties.layer_id).toBe('structure');
+    act(() => {
+      actions.addLayer();
+      actions.setTool('column');
+      actions.beginDraft({ x: 500, y: 500 });
+      actions.commitDraft();
+    });
+    expect(result.current.state.elements[1].properties.layer_id).toBe(result.current.state.activeLayerId);
+    expect(result.current.state.elements[1].properties.layer_id).not.toBe('structure');
+  });
+
+  it('does not snap to elements hidden by the current discipline', () => {
+    const annotation = createLine('line', project.id, { x: 100, y: 100 }, { x: 300, y: 100 });
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [annotation] }), { wrapper });
+    const { actions } = result.current;
+    act(() => {
+      actions.setDiscipline('structure');
+      actions.setTool('wall');
+      actions.beginDraft({ x: 102, y: 101 });
+    });
+    expect(result.current.state.draft?.start).toEqual({ x: 102, y: 101 });
+    expect(result.current.state.draft?.snap).toBeNull();
+  });
+
+  it('places and edits a wall over a hidden column in Architecture', () => {
+    const column = createColumn('column', project.id, { x: 100, y: 100 });
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [column] }), { wrapper });
+    const { actions } = result.current;
+    act(() => {
+      actions.setDiscipline('architecture');
+      actions.setTool('wall');
+      actions.beginDraft({ x: 100, y: 100 });
+      actions.updateDraft({ x: 300, y: 100 }, true);
+      actions.commitDraft();
+    });
+    expect(result.current.state.elements).toHaveLength(2);
+    const wall = result.current.state.elements[1];
+    expect(wall).toMatchObject({ element_type: 'wall', x1: 100, y1: 100 });
+    act(() => actions.updateElement(wall.id, { x2: 400 }));
+    expect(result.current.state.elements[1].x2).toBe(400);
+  });
+
+  it('still rejects a wall through a visible column in Unified', () => {
+    const column = createColumn('column', project.id, { x: 100, y: 100 });
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [column] }), { wrapper });
+    const { actions } = result.current;
+    act(() => {
+      actions.setTool('wall');
+      actions.beginDraft({ x: 0, y: 100 });
+      actions.updateDraft({ x: 300, y: 100 }, true);
+      actions.commitDraft();
+    });
+    expect(result.current.state.elements.map((element) => element.id)).toEqual([column.id]);
+    expect(result.current.state.draft).toBeNull();
+  });
+});
 
 describe('CAD draft flows', () => {
   it('builds a polyline from repeated clicks and finishes on commit', () => {

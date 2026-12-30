@@ -30,7 +30,8 @@ import { emptyCatalog, type CatalogData } from '@/lib/editor/catalog';
 import { createBlockFromSelection } from '@/lib/editor/blocks';
 import type { BlockCreatePayload, DocumentState, MaterialCategory, Project, ProjectElement, SectionShape } from '@/types/project';
 import { defaultDesignSettings } from '@/lib/editor/elements';
-import { ensureLayers } from '@/lib/editor/layers';
+import { ensureLayers, isElementVisibleInDiscipline } from '@/lib/editor/layers';
+import { DISCIPLINE_VIEWS } from '@/lib/editor/discipline';
 import { ensureDimStyles } from '@/lib/editor/annotations';
 
 function ensureAnnotationSettings(settings: Project['design_settings'], locale: string): Project['design_settings'] {
@@ -59,6 +60,10 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
   const locale = useLocale();
   const tm = useTranslations('editor.mobile');
   const { state, actions, selectedElements, summary } = useEditorState(initialProject);
+  const disciplineCount = useMemo(
+    () => state.elements.filter((element) => isElementVisibleInDiscipline(element, state.layers, state.discipline)).length,
+    [state.elements, state.layers, state.discipline],
+  );
   const [projectName, setProjectName] = useState(initialProject.name || t('defaults.projectName'));
   const [saving, setSaving] = useState(false);
   const [designSettings, setDesignSettings] = useState<Project['design_settings']>(
@@ -453,6 +458,8 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
     <Model3DPreview
       elements={state.elements}
       blocks={state.blocks}
+      layers={state.layers}
+      discipline={state.discipline}
       selectedIds={state.selectedIds}
       onSelectElement={(id) => {
         actions.select(id, false);
@@ -524,6 +531,26 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
         saving={saving}
         readOnly={readOnly}
       />
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-slate-800 bg-slate-950 px-3 py-2 lg:px-4">
+        <div role="group" aria-label={t('discipline.label')} className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-700 bg-slate-900 p-1">
+          {DISCIPLINE_VIEWS.map((view) => (
+            <button
+              key={view}
+              type="button"
+              aria-pressed={state.discipline === view}
+              data-testid={`discipline-${view}`}
+              onClick={() => actions.setDiscipline(view)}
+              className="rounded-md px-2 py-1.5 text-sm font-semibold text-slate-300 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-cyan-400 aria-pressed:bg-violet-500/20 aria-pressed:text-violet-200 sm:px-3"
+            >
+              {t(`discipline.views.${view}`)}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-3 text-xs" aria-live="polite">
+          <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 font-semibold text-cyan-200">{t(`discipline.plans.${state.discipline}`)}</span>
+          <span className="text-slate-400">{t('discipline.visibleCount', { count: disciplineCount })}</span>
+        </div>
+      </div>
       <div className="flex min-h-0 flex-1">
         {!state.cleanMode && !compact && sidebar}
         <div className="relative min-h-0 min-w-0 flex-1">{canvas}</div>
