@@ -18,7 +18,7 @@ const loadTypes: { id: LoadType; icon: typeof MoveDown; className: string }[] = 
   { id: 'self_weight', icon: CloudRain, className: 'bg-emerald-950/50 text-emerald-400' },
 ];
 
-export function LoadEditor({ projectId, state, readOnly }: { projectId: string; state: EditorState; readOnly?: boolean }) {
+export function LoadEditor({ projectId, state, readOnly }: Readonly<{ projectId: string; state: Pick<EditorState, 'elements' | 'selectedIds'>; readOnly?: boolean }>) {
   const t = useTranslations('editor.panels.loads');
   const tl = useTranslations('editor.loadTypes');
   const tp = useTranslations('editor.panels.properties');
@@ -29,11 +29,14 @@ export function LoadEditor({ projectId, state, readOnly }: { projectId: string; 
   useEffect(() => { api.loadCases(projectId).then(setCases).catch(() => setMessage(t('loadCasesError'))); }, [projectId, t]);
 
   async function chooseLoad(type: LoadType) {
+    const elementId = state.selectedIds.length === 1
+      ? state.elements.find(({ id }) => id === state.selectedIds[0])?.id ?? null
+      : null;
     setSelectedType(type); setMessage(''); setPending(true);
     try {
       const loadCase = cases[0] ?? await api.createLoadCase(projectId, { name: t('defaultCase'), category: 'service' });
       if (!cases.length) setCases([loadCase]);
-      await api.createLoad(projectId, { load_case_id: loadCase.id, element_id: state.elements[0]?.id ?? null, load_type: type, magnitude: 1, unit: type === 'point' ? 'kN' : 'kN/m', direction: '-Y', position: {} });
+      await api.createLoad(projectId, { load_case_id: loadCase.id, element_id: elementId, load_type: type, magnitude: 1, unit: type === 'point' ? 'kN' : 'kN/m', direction: '-Y', position: {} });
       setMessage(t('saved', { type: tl(type) }));
     } catch (error) { setMessage(error instanceof Error ? error.message : t('saveError')); } finally { setPending(false); }
   }
