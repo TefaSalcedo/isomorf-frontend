@@ -31,7 +31,7 @@ describe('applyElementChanges', () => {
     expect(shortened.properties.mid.x).toBeCloseTo(at(Math.PI / 12).x);
     expect(shortened.properties.mid.y).toBeCloseTo(at(Math.PI / 12).y);
     expect(shortened.properties.through_point).toEqual(shortened.properties.mid);
-    const dragged = applyGrip(shortened, { kind: 'end', point: at(Math.PI / 6) }, at(Math.PI / 4));
+    const dragged = applyGrip(shortened, { kind: 'end', key: 'end', point: at(Math.PI / 6) }, at(Math.PI / 4));
     expect(dragged.properties).toMatchObject({ sweep_angle_rad: expect.closeTo(Math.PI / 4) });
   });
   const start = { x: 0, y: 0 };
