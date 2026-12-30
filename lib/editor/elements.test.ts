@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ElementType, StairElement, WallElement } from '@/types/project';
 import {
+  createArc,
   createBeam,
   createBrace,
   createColumn,
@@ -27,6 +28,19 @@ import {
   wallLengthInMeters,
   WALL_DEFAULT_HEIGHT,
 } from './elements';
+
+it('preserves the center and radius of a legacy offset arc with a stale midpoint', () => {
+  const arc = createArc('arc', 'project', { x: 100, y: 0 }, { x: 70, y: 70 }, { x: 0, y: 100 })!;
+  const legacy = {
+    ...arc,
+    x1: 150, y1: 0, x2: 0, y2: 150,
+    properties: { cx: 0, cy: 0, radius: 150, start_angle: 0, end_angle: Math.PI / 2, clockwise: false, mid: arc.properties.mid },
+  };
+  const normalized = normalizeElement(legacy);
+  expect(normalized).toMatchObject({ x1: 150, y2: 150, properties: { center: { x: 0, y: 0 }, radius: 150 } });
+  if (normalized.element_type !== 'arc') throw new Error('Expected an arc');
+  expect(Math.hypot(normalized.properties.mid.x, normalized.properties.mid.y)).toBeCloseTo(150);
+});
 
 describe('createWall', () => {
   it('computes length and rotation from endpoints', () => {

@@ -216,16 +216,21 @@ export function normalizeElement(element: ProjectElement): ProjectElement {
   }
   if (withRefs.element_type === 'arc') {
     const props = withRefs.properties;
-    const center = props.center;
-    const start = props.start_angle_rad;
-    const sweep = props.sweep_angle_rad;
-    if (center && start != null && sweep != null && props.radius > 0) {
+    const center = props.center ?? (Number.isFinite(props.cx) && Number.isFinite(props.cy) ? { x: props.cx, y: props.cy } : null);
+    const start = props.start_angle_rad ?? props.start_angle;
+    const sweep = props.sweep_angle_rad ?? (props.clockwise
+      ? -ccwSweep(props.end_angle, props.start_angle)
+      : ccwSweep(props.start_angle, props.end_angle));
+    if (center && Number.isFinite(start) && Number.isFinite(sweep) && sweep !== 0 && props.radius > 0) {
       const at = (angle: number) => ({ x: center.x + props.radius * Math.cos(angle), y: center.y + props.radius * Math.sin(angle) });
       const a = at(start);
       const b = at(start + sweep);
+      const storedMid = props.through_point ?? props.mid;
+      const mid = storedMid && Math.abs(distance(center, storedMid) - props.radius) < 1e-4
+        ? storedMid : at(start + sweep / 2);
       return { ...withRefs, x1: a.x, y1: a.y, x2: b.x, y2: b.y, length: Math.max(1, props.radius * Math.abs(sweep)), properties: {
-        ...props, cx: center.x, cy: center.y, start_angle: start, end_angle: start + sweep, clockwise: sweep < 0,
-        mid: props.through_point ?? at(start + sweep / 2), through_point: props.through_point ?? at(start + sweep / 2),
+        ...props, center, start_angle_rad: start, sweep_angle_rad: sweep,
+        cx: center.x, cy: center.y, start_angle: start, end_angle: start + sweep, clockwise: sweep < 0, mid, through_point: mid,
       } };
     }
     const mid = props.through_point ?? props.mid;
