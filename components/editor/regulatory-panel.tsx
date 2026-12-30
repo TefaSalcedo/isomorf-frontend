@@ -60,7 +60,9 @@ export function RegulatoryPanel({ config, onChange }: {
   function applyCity(value: string, manual: boolean) {
     const city = findColombianCity(value, cities);
     if (city) {
-      if (city.city !== config.city || city.department !== config.department) update(city);
+      if (city.city !== config.city || city.department !== config.department) {
+        update({ ...city, fa_override: null, fv_override: null });
+      }
     } else if (manual && value.trim() !== (config.city ?? '')) {
       update({ city: value.trim() || null, department: null });
     }

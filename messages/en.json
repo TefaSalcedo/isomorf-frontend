@@ -667,7 +667,7 @@
           "nsr_fc_minimum": "DMO/DES requires f′c ≥ 21 MPa.",
           "asce_fc_minimum": "Special systems require f′c ≥ 21 MPa.",
           "unsupported_system": "No factors are available for this system and detailing combination.",
-          "asce_sdc_frame": "{frame} moment frames are not permitted in SDC {sdc} in this workflow.",
+          "asce_sdc_frame": "{frame} detailing is not permitted for this system in SDC {sdc} in this workflow.",
           "group_ii_importance": "Group II: I = 1.10 in NSR-10 vs. Ie = 1.00 in ASCE 7 Risk Category II.",
           "nsr_drift": "Check elastic drift with R = 1, without Cd; the reference limit for concrete is 1.0%.",
           "asce_drift": "Amplify displacements by Cd/Ie; the drift limit depends on the system and risk category.",

@@ -211,9 +211,11 @@ export function evaluateSeismicLocal(config: SeismicDesignConfig): SeismicEvalua
   }
   if (r0 === null) block('unsupported_system', nsr ? 'NSR-10 A.3' : 'ASCE 7 Table 12.2-1',
     'No factors are available for this system and detailing combination.');
-  if (!nsr && config.structural_system === 'moment_frame' && (
-    (config.sdc === 'C' && level === 0) || (['D', 'E', 'F'].includes(config.sdc) && level < 2)
-  )) block('asce_sdc_frame', 'ASCE 7 Table 12.2-1', `${config.asce_frame_class} moment frames are not permitted in SDC ${config.sdc} in this workflow.`);
+  const highSdc = ['D', 'E', 'F'].includes(config.sdc);
+  const frameRestricted = config.structural_system === 'moment_frame' && ((config.sdc === 'C' && level === 0) || (highSdc && level < 2));
+  const wallRestricted = config.structural_system === 'bearing_wall' && highSdc && level === 0;
+  if (!nsr && (frameRestricted || wallRestricted)) block('asce_sdc_frame', 'ASCE 7 Table 12.2-1',
+    `${config.asce_frame_class} detailing is not permitted for this system in SDC ${config.sdc} in this workflow.`);
 
   if (group === 'II') warn('group_ii_importance', 'NSR-10 A.2.5 / ASCE 7 Table 1.5-2',
     'Group II: I = 1.10 in NSR-10 vs. Ie = 1.00 in ASCE 7 Risk Category II.');

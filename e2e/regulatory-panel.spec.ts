@@ -52,10 +52,17 @@ test('previews NSR-10 and ASCE 7 spectra, shows guardrails and reloads saved sei
   await expect(panel.getByRole('button', { name: 'NSR-10 (Colombia)' })).toHaveAttribute('aria-pressed', 'true');
   await expect(chart).toBeVisible();
   await expect(panel.getByText('Vista previa local', { exact: false })).toBeVisible();
+  const cityOverrides = panel.getByText('Factores de microzonificación', { exact: true });
+  await cityOverrides.click();
+  await panel.getByRole('spinbutton', { name: 'Fa manual' }).fill('1.2');
+  await panel.getByRole('spinbutton', { name: 'Fv manual' }).fill('1.5');
   await panel.getByLabel('Municipio').fill('Cali');
   await panel.getByLabel('Municipio').press('Tab');
   await expect(panel.getByRole('textbox', { name: 'Departamento' })).toHaveValue('Valle del Cauca');
   await expect(panel.getByRole('spinbutton', { name: 'Aa', exact: true })).toHaveValue('0.25');
+  await expect(panel.getByRole('spinbutton', { name: 'Fa manual' })).toHaveValue('');
+  await expect(panel.getByRole('spinbutton', { name: 'Fv manual' })).toHaveValue('');
+  await cityOverrides.click();
   await expect(panel.getByText('Amenaza Alta')).toBeVisible();
   await panel.getByLabel('Grupo de uso').selectOption('II');
   await panel.getByLabel('Perfil de suelo').selectOption('F');

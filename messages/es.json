@@ -667,7 +667,7 @@
           "nsr_fc_minimum": "DMO/DES requiere f′c ≥ 21 MPa.",
           "asce_fc_minimum": "Los sistemas especiales requieren f′c ≥ 21 MPa.",
           "unsupported_system": "No hay coeficientes disponibles para esta combinación de sistema y detallado.",
-          "asce_sdc_frame": "El pórtico {frame} no se admite en SDC {sdc} en este flujo.",
+          "asce_sdc_frame": "El detallado {frame} no se admite para este sistema en SDC {sdc} en este flujo.",
           "group_ii_importance": "Grupo II: I = 1,10 en NSR-10 frente a Ie = 1,00 en la Categoría de Riesgo II de ASCE 7.",
           "nsr_drift": "Verifica derivas elásticas con R = 1, sin Cd; el límite de referencia en concreto es 1,0 %.",
           "asce_drift": "Amplifica los desplazamientos por Cd/Ie; el límite de deriva depende del sistema y la categoría de riesgo.",

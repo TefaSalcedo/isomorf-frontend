@@ -92,6 +92,13 @@ describe('guardrails', () => {
     expect(blocks({ ...asce, sdc, asce_frame_class })).toContain('asce_sdc_frame');
   });
 
+  it('permits ordinary bearing walls only in SDC A through C', () => {
+    const wall = { ...asce, structural_system: 'bearing_wall', asce_frame_class: 'OMF' } as const;
+    for (const sdc of ['A', 'B', 'C'] as const) expect(blocks({ ...wall, sdc })).toEqual([]);
+    for (const sdc of ['D', 'E', 'F'] as const) expect(blocks({ ...wall, sdc })).toContain('asce_sdc_frame');
+    expect(blocks({ ...wall, sdc: 'F', asce_frame_class: 'SMF' })).toEqual([]);
+  });
+
   it('requires a site study instead of producing a spectrum for F', () => {
     const nsr = evaluate({ soil_profile: 'F', fa_override: 1.25 });
     const us = evaluate({ ...asce, site_class: 'F' });
