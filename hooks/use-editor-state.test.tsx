@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { LocaleProvider } from '@/lib/i18n/locale-context';
-import { createLine } from '@/lib/editor/elements';
+import { createColumn, createLine } from '@/lib/editor/elements';
 import type { ArcElement, CircleElement, PolylineElement, Project } from '@/types/project';
 import { useEditorState } from './use-editor-state';
 
@@ -81,6 +81,38 @@ describe('discipline views', () => {
     });
     expect(result.current.state.draft?.start).toEqual({ x: 102, y: 101 });
     expect(result.current.state.draft?.snap).toBeNull();
+  });
+
+  it('places and edits a wall over a hidden column in Architecture', () => {
+    const column = createColumn('column', project.id, { x: 100, y: 100 });
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [column] }), { wrapper });
+    const { actions } = result.current;
+    act(() => {
+      actions.setDiscipline('architecture');
+      actions.setTool('wall');
+      actions.beginDraft({ x: 100, y: 100 });
+      actions.updateDraft({ x: 300, y: 100 }, true);
+      actions.commitDraft();
+    });
+    expect(result.current.state.elements).toHaveLength(2);
+    const wall = result.current.state.elements[1];
+    expect(wall).toMatchObject({ element_type: 'wall', x1: 100, y1: 100 });
+    act(() => actions.updateElement(wall.id, { x2: 400 }));
+    expect(result.current.state.elements[1].x2).toBe(400);
+  });
+
+  it('still rejects a wall through a visible column in Unified', () => {
+    const column = createColumn('column', project.id, { x: 100, y: 100 });
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [column] }), { wrapper });
+    const { actions } = result.current;
+    act(() => {
+      actions.setTool('wall');
+      actions.beginDraft({ x: 0, y: 100 });
+      actions.updateDraft({ x: 300, y: 100 }, true);
+      actions.commitDraft();
+    });
+    expect(result.current.state.elements.map((element) => element.id)).toEqual([column.id]);
+    expect(result.current.state.draft).toBeNull();
   });
 });
 

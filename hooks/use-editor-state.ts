@@ -456,6 +456,13 @@ function visibleElements(state: EditorState): ProjectElement[] {
   return state.elements.filter((element) => isElementVisibleInDiscipline(element, state.layers, state.discipline));
 }
 
+function wallIntersectsVisibleColumn(state: EditorState, start: Point, end: Point): boolean {
+  const candidates = visibleElements(state);
+  return isPointInsideColumn(start, candidates)
+    || isPointInsideColumn(end, candidates)
+    || wallCrossesColumnInterior(start, end, candidates);
+}
+
 function viewForTool(discipline: DisciplineView, tool: Tool): DisciplineView {
   return tool === 'select' || disciplineIncludes(discipline, disciplineForType(tool)) ? discipline : 'unified';
 }
@@ -953,11 +960,8 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       const armedBlock = state.draft.tool === 'block_ref' ? blockById(state.blocks, state.armedBlockId) ?? null : null;
       const created = makeElementFromDraft(state.draft, projectId, action.close, armedBlock, action.annotationScale);
       if (!created) return { ...state, draft: null };
-      if (created.element_type === 'wall') {
-        const elementsWithCreated = state.elements.concat(created);
-        if (isPointInsideColumn({ x: created.x1, y: created.y1 }, elementsWithCreated) || isPointInsideColumn({ x: created.x2, y: created.y2 }, elementsWithCreated) || wallCrossesColumnInterior({ x: created.x1, y: created.y1 }, { x: created.x2, y: created.y2 }, elementsWithCreated)) {
-          return { ...state, draft: null };
-        }
+      if (created.element_type === 'wall' && wallIntersectsVisibleColumn(state, { x: created.x1, y: created.y1 }, { x: created.x2, y: created.y2 })) {
+        return { ...state, draft: null };
       }
       const placed = withLayer(created, resolveNewElementLayerId(created.element_type, state.layers, state.activeLayerId));
       // Block insertion stays armed like AutoCAD's INSERT: the preview
@@ -1212,7 +1216,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         x: action.changes.x2 ?? el.x2,
         y: action.changes.y2 ?? el.y2,
       };
-      if (el.element_type === 'wall' && (isPointInsideColumn(proposedStart, state.elements) || isPointInsideColumn(proposedEnd, state.elements) || wallCrossesColumnInterior(proposedStart, proposedEnd, state.elements))) {
+      if (el.element_type === 'wall' && wallIntersectsVisibleColumn(state, proposedStart, proposedEnd)) {
         return state;
       }
       const next = applyElementChanges(el, action.changes, state.elements);
