@@ -1,3 +1,5 @@
+import type { SeismicDesignConfig } from '@/types/seismic';
+
 export type ElementType =
   | 'wall'
   | 'door'
@@ -57,6 +59,7 @@ export type PlanLayer = {
 
 export type DesignSettings = {
   unit?: 'm' | 'ft';
+  seismic?: SeismicDesignConfig | null;
   seismic_zone?: string;
   hail_zone?: string;
   wind_zone?: string;

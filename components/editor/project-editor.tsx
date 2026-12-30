@@ -25,7 +25,7 @@ import { CatalogPanel } from '@/components/editor/catalog-panel';
 import { BlocksPanel } from '@/components/editor/blocks-panel';
 import { ElementTable } from '@/components/editor/element-table';
 import { buildEditorCommands, type EditorView } from '@/lib/editor/commands';
-import { api } from '@/lib/api-client';
+import { api, ApiError } from '@/lib/api-client';
 import { emptyCatalog, type CatalogData } from '@/lib/editor/catalog';
 import { createBlockFromSelection } from '@/lib/editor/blocks';
 import type { BlockCreatePayload, DocumentState, MaterialCategory, Project, ProjectElement, SectionShape } from '@/types/project';
@@ -137,6 +137,16 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
             properties: element.properties as Record<string, unknown>,
           })),
         });
+        const seismic = settingsToSave.seismic;
+        if (seismic && !doc.design_settings.seismic) {
+          try {
+            await api.updateProjectSeismic(initialProject.id, seismic);
+          } catch (error) {
+            if (!(error instanceof ApiError) || ![404, 405, 501].includes(error.status)) throw error;
+            const project = await api.updateProject(initialProject.id, { design_settings: settingsToSave });
+            if (!project.design_settings.seismic) throw new Error(t('errors.seismicNotSaved'));
+          }
+        }
         initialNameRef.current = nameToSave;
         initialSettingsRef.current = JSON.stringify(settingsToSave);
         const stillDirty = stateRef.current.elements !== elementsSnapshot || stateRef.current.layers !== layersSnapshot;
@@ -555,7 +565,7 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
         {!state.cleanMode && !compact && sidebar}
         <div className="relative min-h-0 min-w-0 flex-1">{canvas}</div>
         {!state.cleanMode && !compact && (
-          <aside className="w-72 shrink-0 overflow-y-auto border-l border-slate-800 bg-slate-950">
+          <aside className={`shrink-0 overflow-y-auto border-l border-slate-800 bg-slate-950 ${state.activeSection === 'settings' ? 'w-[min(42vw,680px)]' : 'w-72'}`}>
             {rightPanel}
           </aside>
         )}
