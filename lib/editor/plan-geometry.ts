@@ -1,5 +1,5 @@
 import type { GridSystem, Point2D, PolygonProperties, ProjectElement, SlabElement, SplineProperties, WallElement } from '@/types/project';
-import { distance, pointsEqual, projectPointOnSegment, rectCorners, type Point } from './geometry';
+import { add, distance, pointsEqual, projectPointOnSegment, rectCorners, rotate, sub, type Point } from './geometry';
 
 const radians = Math.PI / 180;
 
@@ -225,5 +225,9 @@ function clipPolygon(points: Point[], bounds: ReturnType<typeof boundsOf>): Poin
 }
 
 export function slabOpeningProfile(opening: HostedOpening, host: SlabElement): Point[] {
-  return clipPolygon(openingPlanPath(opening, host), boundsOf(rectCorners(host)));
+  const center = { x: (host.x1 + host.x2) / 2, y: (host.y1 + host.y2) / 2 };
+  const path = openingPlanPath(opening, host);
+  const local = path.map((point) => add(center, rotate(sub(point, center), -host.rotation)));
+  const bounds = boundsOf(rectCorners({ ...host, rotation: 0 }));
+  return clipPolygon(local, bounds).map((point) => add(center, rotate(sub(point, center), host.rotation)));
 }

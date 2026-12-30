@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { GridSystem } from '@/types/project';
-import { createOpening, createPolygon, createSpline, createWall, drawModeOf } from './elements';
+import { createOpening, createPolygon, createSlab, createSpline, createWall, drawModeOf } from './elements';
 import { applyGrip, definingPoints, gripsFor, mirrorElement, translateElement } from './edit-ops';
+import { add, rotate, sub, type Point } from './geometry';
 import { defaultLayerFor } from './layers';
 import { disciplineForType } from './discipline';
-import { chainPaths, discretizeSpline, gridAxisPaths, isStoryId, openingPlanPath, polylinePath, wallOpeningProfile, wallThicknessMeters } from './plan-geometry';
+import { chainPaths, discretizeSpline, gridAxisPaths, isStoryId, openingPlanPath, polylinePath, slabOpeningProfile, wallOpeningProfile, wallThicknessMeters } from './plan-geometry';
 
 const points = [{ x: 0, y: 0 }, { x: 50, y: 100 }, { x: 100, y: 0 }];
 
@@ -82,5 +83,23 @@ describe('plan geometry', () => {
     wall.properties.thickness_tw = 200;
     expect(wallThicknessMeters(wall)).toBe(0.2);
     expect(openingPlanPath(opening, wall).map((point) => point.y)).toEqual([-11, -11, 11, 11]);
+  });
+
+  it('clips slab openings against the rotated slab edges instead of its bounding box', () => {
+    const slab = { ...createSlab('slab', 'project', { x: 0, y: 0 }, { x: 200, y: 100 }), rotation: Math.PI / 4 };
+    const center = { x: 100, y: 50 };
+    const turn = (p: Point, angle: number) => add(center, rotate(sub(p, center), angle));
+    const opening = createOpening('opening', 'project', { x: 80, y: -20 }, { x: 120, y: 20 });
+    const profile = (top: number, bottom: number) => slabOpeningProfile({
+      ...opening,
+      properties: { ...opening.properties, shape: 'polygon', polygon: {
+        outer_ring: [{ x: 80, y: top }, { x: 120, y: top }, { x: 120, y: bottom }, { x: 80, y: bottom }]
+          .map((p) => turn(p, slab.rotation)),
+      } },
+    }, slab).map((p) => turn(p, -slab.rotation));
+    expect(profile(-20, 20)).toHaveLength(4);
+    expect(Math.min(...profile(-20, 20).map((p) => p.y))).toBeCloseTo(0);
+    expect(Math.min(...profile(10, 20).map((p) => p.y))).toBeCloseTo(10);
+    expect(profile(-20, -10)).toEqual([]);
   });
 });
