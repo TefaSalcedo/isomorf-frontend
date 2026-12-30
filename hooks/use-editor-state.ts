@@ -68,7 +68,7 @@ import { blockById, createBlockRef, explodeBlockRef } from '@/lib/editor/blocks'
 import { useLocale } from '@/lib/i18n/locale-context';
 import type { Locale } from '@/lib/i18n/messages';
 import { linearOrientation, paperToWorld } from '@/lib/editor/annotations';
-import { chainControls, chainGeometry, chainPaths, isHostedOpening, isOpeningHost, isStoryId } from '@/lib/editor/plan-geometry';
+import { chainControls, chainGeometry, chainPaths, isHostedOpening, isOpeningHost, isStoryId, wallOpeningLocalStart } from '@/lib/editor/plan-geometry';
 
 export type Tool = 'select' | ElementType;
 
@@ -714,11 +714,22 @@ const MUTATING_ACTIONS: ReadonlySet<EditorAction['type']> = new Set([
   'cancelAnnotationEditing',
 ]);
 
+function normalizeDocumentElements(elements: ProjectElement[]): ProjectElement[] {
+  const normalized = elements.map(normalizeElement);
+  const walls = new Map(normalized.filter((element) => element.element_type === 'wall').map((wall) => [wall.id, wall]));
+  return normalized.map((element) => {
+    if (!isHostedOpening(element) || !element.properties.host_id || element.properties.local_s != null) return element;
+    const wall = walls.get(element.properties.host_id);
+    if (!wall || wall.project_id !== element.project_id) return element;
+    return { ...element, properties: { ...element.properties, local_s: wallOpeningLocalStart(element, wall) } };
+  });
+}
+
 function editorReducer(state: EditorState, action: EditorAction): EditorState {
   if (state.readOnly && MUTATING_ACTIONS.has(action.type)) return state;
   switch (action.type) {
     case 'load': {
-      const elements = (action.project.elements ?? []).map(normalizeElement);
+      const elements = normalizeDocumentElements(action.project.elements ?? []);
       const layers = ensureLayers(action.project.design_settings?.layers, action.locale);
       return {
         ...state,
@@ -1273,7 +1284,11 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       if (isHostedOpening(next) && next.properties.host_id) {
         const host = state.elements.find((candidate) => candidate.id === next.properties.host_id && candidate.project_id === el.project_id && isOpeningHost(candidate));
         if (!host || !isOpeningHost(host)) return state;
-        next.properties = { ...next.properties, host_type: host.element_type };
+        const relinked = next.properties.host_id !== el.properties.host_id;
+        const local_s = host.element_type === 'wall'
+          ? (relinked ? action.changes.properties?.local_s : next.properties.local_s) ?? wallOpeningLocalStart(next, host)
+          : next.properties.local_s;
+        next.properties = { ...next.properties, host_type: host.element_type, local_s };
       }
       const newStart = { x: next.x1, y: next.y1 };
       const newEnd = { x: next.x2, y: next.y2 };
@@ -1327,7 +1342,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       const activeLayerStillExists = layers.some((layer) => layer.id === state.activeLayerId);
       return {
         ...state,
-        elements: action.elements.map(normalizeElement),
+        elements: normalizeDocumentElements(action.elements),
         layers,
         activeLayerId: activeLayerStillExists ? state.activeLayerId : layers[0].id,
         selectedIds: [],

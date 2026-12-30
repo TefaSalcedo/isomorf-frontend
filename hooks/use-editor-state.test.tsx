@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { LocaleProvider } from '@/lib/i18n/locale-context';
-import { createColumn, createLine } from '@/lib/editor/elements';
+import { createColumn, createLine, createOpening, createWall } from '@/lib/editor/elements';
+import { openingPlanPath } from '@/lib/editor/plan-geometry';
 import type { ArcElement, CircleElement, PolylineElement, Project } from '@/types/project';
 import { useEditorState } from './use-editor-state';
 
@@ -24,6 +25,28 @@ function wrapper({ children }: { children: ReactNode }) {
 function renderEditor() {
   return renderHook(() => useEditorState(project), { wrapper });
 }
+
+describe('wall-hosted opening anchors', () => {
+  it.each(['link', 'load', 'history'])('anchors an opening before the host moves (%s)', (source) => {
+    const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 300, y: 0 });
+    const opening = createOpening('opening', project.id, { x: 100, y: 0 }, { x: 150, y: 30 });
+    opening.properties.width_bo = 50;
+    const legacy = { ...opening, properties: { ...opening.properties, host_id: wall.id, local_s: null } };
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [wall, source === 'load' ? legacy : opening] }), { wrapper });
+    const { actions } = result.current;
+    if (source === 'link') {
+      act(() => actions.updateElement(opening.id, { properties: { host_id: wall.id } }));
+    } else if (source === 'history') {
+      act(() => actions.applyDocument([wall, legacy], {}, 1, 1));
+    }
+    expect(result.current.state.elements[1].properties.local_s).toBe(100);
+    act(() => actions.replaceElement({ ...wall, x1: 200, x2: 500 }));
+    const [movedWall, anchored] = result.current.state.elements;
+    if (movedWall.element_type !== 'wall' || anchored.element_type !== 'opening') throw new Error('Expected a wall and opening');
+    expect(anchored.properties.local_s).toBe(100);
+    expect(openingPlanPath(anchored, movedWall).map(({ x }) => x)).toEqual([300, 350, 350, 300]);
+  });
+});
 
 describe('discipline views', () => {
   it('keeps compatible tools in the view and widens to Unified for a hidden tool', () => {
