@@ -1,4 +1,5 @@
 import { getOrCreateDeviceIdentity, regenerateDeviceIdentity, signDeviceRequest } from '@/lib/device/identity';
+import type { AnalysisCombination, AnalysisDesignCode, AnalysisRun, AnalysisRunRequest, AnalyticalModel } from '@/types/analysis';
 import type { DeviceSession, User } from '@/types/auth';
 import type { Folder } from '@/types/folder';
 import type { InvitePreview, ProjectShare, Team, TeamDetail, TeamInviteCreated, TeamMember, TeamRole } from '@/types/team';
@@ -67,6 +68,11 @@ export const api = {
   updateFolder: (id: string, payload: { name: string }) => request<Folder>(`/api/folders/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
   deleteFolder: (id: string) => request<void>(`/api/folders/${id}`, { method: 'DELETE' }, true),
   project: (id: string) => request<Project>(`/api/projects/${id}`),
+  analysisCombinations: (id: string, designCode: AnalysisDesignCode) => request<AnalysisCombination[] | null>(`/api/projects/${id}/analysis/combinations?design_code=${designCode}`),
+  analysisModel: (id: string) => request<AnalyticalModel | null>(`/api/projects/${id}/analysis/model`),
+  runAnalysis: (id: string, payload: AnalysisRunRequest) => request<AnalysisRun>(`/api/projects/${id}/analysis/run`, { method: 'POST', body: JSON.stringify(payload) }, true),
+  analysisRuns: (id: string) => request<AnalysisRun[] | null>(`/api/projects/${id}/analysis/runs`),
+  analysisRun: (id: string, runId: string) => request<AnalysisRun>(`/api/projects/${id}/analysis/runs/${runId}`),
   loadCases: (id: string) => request<LoadCase[]>(`/api/projects/${id}/load-cases`),
   createLoadCase: (id: string, payload: { name: string; category?: string }) => request<LoadCase>(`/api/projects/${id}/load-cases`, { method: 'POST', body: JSON.stringify(payload) }, true),
   loads: (id: string) => request<ElementLoad[]>(`/api/projects/${id}/loads`),
