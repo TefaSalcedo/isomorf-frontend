@@ -1,8 +1,10 @@
 import { getOrCreateDeviceIdentity, regenerateDeviceIdentity, signDeviceRequest } from '@/lib/device/identity';
+import type { AnalysisCombination, AnalysisDesignCode, AnalysisModelQuery, AnalysisRun, AnalysisRunRequest, AnalysisRunSummary, AnalyticalModel } from '@/types/analysis';
 import type { DeviceSession, User } from '@/types/auth';
 import type { Folder } from '@/types/folder';
 import type { InvitePreview, ProjectShare, Team, TeamDetail, TeamInviteCreated, TeamMember, TeamRole } from '@/types/team';
 import type { ElementLoad, ElementLoadCreate, ElementLoadUpdate, LoadCase, LoadCaseCreate, LoadCaseUpdate } from '@/types/structural-load';
+import type { ProjectSeismicResponse, SeismicCatalogResponse, SeismicDesignConfig } from '@/types/seismic';
 import type { BlockCreatePayload, BlockDefinition, CatalogPresets, DesignSettings, DocumentState, ElementType, HistoryResponse, Material, Project, ProjectElement, Section, SectionShape, MaterialCategory } from '@/types/project';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000';
@@ -54,6 +56,14 @@ async function withDeviceRetry<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
+function analysisModelQuery(options: AnalysisModelQuery): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  return params.size ? `?${params}` : '';
+}
+
 export const api = {
   register: async (payload: { email: string; password: string; first_name: string; last_name: string }) => withDeviceRetry(async () => request<{ user: User; session_id: string }>('/api/auth/register', { method: 'POST', body: JSON.stringify({ ...payload, device: await devicePayload() }) })),
   login: async (payload: { email: string; password: string }) => withDeviceRetry(async () => request<{ user: User; session_id: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ ...payload, device: await devicePayload() }) })),
@@ -67,6 +77,11 @@ export const api = {
   updateFolder: (id: string, payload: { name: string }) => request<Folder>(`/api/folders/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
   deleteFolder: (id: string) => request<void>(`/api/folders/${id}`, { method: 'DELETE' }, true),
   project: (id: string) => request<Project>(`/api/projects/${id}`),
+  analysisCombinations: (id: string, designCode: AnalysisDesignCode) => request<AnalysisCombination[]>(`/api/projects/${id}/analysis/combinations?design_code=${designCode}`),
+  analysisModel: (id: string, options: AnalysisModelQuery = {}) => request<AnalyticalModel>(`/api/projects/${id}/analysis/model${analysisModelQuery(options)}`),
+  runAnalysis: (id: string, payload: AnalysisRunRequest) => request<AnalysisRun>(`/api/projects/${id}/analysis/run`, { method: 'POST', body: JSON.stringify(payload) }, true),
+  analysisRuns: (id: string) => request<AnalysisRunSummary[]>(`/api/projects/${id}/analysis/runs`),
+  analysisRun: (id: string, runId: string) => request<AnalysisRun>(`/api/projects/${id}/analysis/runs/${runId}`),
   loadCases: (id: string) => request<LoadCase[]>(`/api/projects/${id}/load-cases`),
   createLoadCase: (id: string, payload: LoadCaseCreate) => request<LoadCase>(`/api/projects/${id}/load-cases`, { method: 'POST', body: JSON.stringify(payload) }, true),
   updateLoadCase: (projectId: string, loadCaseId: string, payload: LoadCaseUpdate) => request<LoadCase>(`/api/projects/${projectId}/load-cases/${loadCaseId}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
@@ -77,6 +92,13 @@ export const api = {
   deleteLoad: (projectId: string, loadId: string) => request<void>(`/api/projects/${projectId}/loads/${loadId}`, { method: 'DELETE' }, true),
   createProject: (payload: { name: string; description: string }) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(payload) }, true),
   updateProject: (id: string, payload: Partial<{ name: string; description: string; design_settings: DesignSettings }>) => request<Project>(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
+  getSeismicCatalog: (signal?: AbortSignal) => request<SeismicCatalogResponse>('/api/seismic/catalog', { signal }),
+  evaluateSeismic: (config: SeismicDesignConfig, signal?: AbortSignal) =>
+    request<ProjectSeismicResponse>('/api/seismic/evaluate', { method: 'POST', body: JSON.stringify(config), signal }),
+  getProjectSeismic: (projectId: string, signal?: AbortSignal) =>
+    request<ProjectSeismicResponse>(`/api/projects/${projectId}/seismic`, { signal }),
+  updateProjectSeismic: (projectId: string, config: SeismicDesignConfig) =>
+    request<ProjectSeismicResponse>(`/api/projects/${projectId}/seismic`, { method: 'PUT', body: JSON.stringify(config) }, true),
   elements: (id: string) => request<ProjectElement[]>(`/api/projects/${id}/elements`),
   createElement: (projectId: string, payload: ElementPayload) => request<ProjectElement>(`/api/projects/${projectId}/elements`, { method: 'POST', body: JSON.stringify(payload) }, true),
   updateElement: (projectId: string, id: string, payload: Omit<ElementPayload, 'id'>) => request<ProjectElement>(`/api/projects/${projectId}/elements/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
