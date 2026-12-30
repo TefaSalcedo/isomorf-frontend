@@ -31,7 +31,7 @@ it('lets native FEM selectors handle letter keys without opening the editor pale
       }} />
     </LocaleProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'FEM', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'FEM' }));
   await screen.findByText('No load combinations are available for this code.');
   const selector = screen.getByLabelText('Design code');
   selector.focus();

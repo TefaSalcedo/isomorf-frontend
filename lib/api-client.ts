@@ -1,5 +1,5 @@
 import { getOrCreateDeviceIdentity, regenerateDeviceIdentity, signDeviceRequest } from '@/lib/device/identity';
-import type { AnalysisCombination, AnalysisDesignCode, AnalysisRun, AnalysisRunRequest, AnalyticalModel } from '@/types/analysis';
+import type { AnalysisCombination, AnalysisDesignCode, AnalysisModelQuery, AnalysisRun, AnalysisRunRequest, AnalysisRunSummary, AnalyticalModel } from '@/types/analysis';
 import type { DeviceSession, User } from '@/types/auth';
 import type { Folder } from '@/types/folder';
 import type { InvitePreview, ProjectShare, Team, TeamDetail, TeamInviteCreated, TeamMember, TeamRole } from '@/types/team';
@@ -55,6 +55,14 @@ async function withDeviceRetry<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
+function analysisModelQuery(options: AnalysisModelQuery): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  return params.size ? `?${params}` : '';
+}
+
 export const api = {
   register: async (payload: { email: string; password: string; first_name: string; last_name: string }) => withDeviceRetry(async () => request<{ user: User; session_id: string }>('/api/auth/register', { method: 'POST', body: JSON.stringify({ ...payload, device: await devicePayload() }) })),
   login: async (payload: { email: string; password: string }) => withDeviceRetry(async () => request<{ user: User; session_id: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ ...payload, device: await devicePayload() }) })),
@@ -68,10 +76,10 @@ export const api = {
   updateFolder: (id: string, payload: { name: string }) => request<Folder>(`/api/folders/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, true),
   deleteFolder: (id: string) => request<void>(`/api/folders/${id}`, { method: 'DELETE' }, true),
   project: (id: string) => request<Project>(`/api/projects/${id}`),
-  analysisCombinations: (id: string, designCode: AnalysisDesignCode) => request<AnalysisCombination[] | null>(`/api/projects/${id}/analysis/combinations?design_code=${designCode}`),
-  analysisModel: (id: string) => request<AnalyticalModel | null>(`/api/projects/${id}/analysis/model`),
+  analysisCombinations: (id: string, designCode: AnalysisDesignCode) => request<AnalysisCombination[]>(`/api/projects/${id}/analysis/combinations?design_code=${designCode}`),
+  analysisModel: (id: string, options: AnalysisModelQuery = {}) => request<AnalyticalModel>(`/api/projects/${id}/analysis/model${analysisModelQuery(options)}`),
   runAnalysis: (id: string, payload: AnalysisRunRequest) => request<AnalysisRun>(`/api/projects/${id}/analysis/run`, { method: 'POST', body: JSON.stringify(payload) }, true),
-  analysisRuns: (id: string) => request<AnalysisRun[] | null>(`/api/projects/${id}/analysis/runs`),
+  analysisRuns: (id: string) => request<AnalysisRunSummary[]>(`/api/projects/${id}/analysis/runs`),
   analysisRun: (id: string, runId: string) => request<AnalysisRun>(`/api/projects/${id}/analysis/runs/${runId}`),
   loadCases: (id: string) => request<LoadCase[]>(`/api/projects/${id}/load-cases`),
   createLoadCase: (id: string, payload: { name: string; category?: string }) => request<LoadCase>(`/api/projects/${id}/load-cases`, { method: 'POST', body: JSON.stringify(payload) }, true),

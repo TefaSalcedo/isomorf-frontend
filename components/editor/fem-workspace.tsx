@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { Activity, History, Network, Play, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api-client';
-import type { AnalysisDesignCode, AnalysisRun } from '@/types/analysis';
+import type { AnalysisDesignCode, AnalysisRun, AnalysisRunSummary } from '@/types/analysis';
 import { FemRunResults, FemVerdict } from './fem-run-results';
 
 const selectClass = 'rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100';
@@ -55,13 +55,13 @@ export function FemWorkspace({ projectId, revision, buildingCode, readOnly, flus
   const [run, setRun] = useState<AnalysisRun>();
   const [pending, setPending] = useState<'run' | 'history' | null>(null);
   const [error, setError] = useState<{ message: string; detail?: string }>();
-  const [justRun, setJustRun] = useState<AnalysisRun>();
+  const [justRun, setJustRun] = useState<AnalysisRunSummary>();
 
   const combinationsKey = `${projectId}/${code}/${refresh}`;
   const historyKey = `${projectId}/${refresh}/${historyRefresh}`;
-  const modelKey = `${projectId}/${revision}/${refresh}`;
+  const modelKey = `${projectId}/${code}/${revision}/${refresh}`;
   const combinations = useKeyedPreview(combinationsKey, useCallback(() => api.analysisCombinations(projectId, code), [projectId, code]));
-  const model = useKeyedPreview(modelKey, useCallback(() => api.analysisModel(projectId), [projectId]));
+  const model = useKeyedPreview(modelKey, useCallback(() => api.analysisModel(projectId, { design_code: code }), [projectId, code]));
   const history = useKeyedPreview(historyKey, useCallback(() => api.analysisRuns(projectId), [projectId]));
   const comboRows = combinations && 'data' in combinations ? combinations.data ?? [] : [];
   const savedModel = model && 'data' in model ? model.data : null;
@@ -148,10 +148,11 @@ export function FemWorkspace({ projectId, revision, buildingCode, readOnly, flus
                   {comboRows.map((combo) => (
                     <li key={combo.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2 text-sm">
                       <span className="min-w-12 font-mono text-xs font-bold text-cyan-200">{combo.id}</span>
-                      {combo.name && combo.name !== combo.id && <span className="font-medium text-slate-200">{combo.name}</span>}
+                      <span className="font-medium text-slate-200">{t(combo.kind === 'service' ? 'service' : 'ultimate')}</span>
                       <span className="text-xs text-slate-400">
                         {Object.entries(combo.factors ?? {}).map(([loadCase, factor]) => `${format.number(factor)} × ${loadCase}`).join(' · ') || '—'}
                       </span>
+                      <span className="text-xs text-slate-400">{combo.reference}</span>
                     </li>
                   ))}
                 </ul>
@@ -165,7 +166,12 @@ export function FemWorkspace({ projectId, revision, buildingCode, readOnly, flus
                 {savedModel && (
                   <>
                     <p className="text-sm text-slate-400">{t('modelCounts', { nodes: savedModel.nodes?.length ?? 0, members: savedModel.members?.length ?? 0 })}</p>
-                    {!!savedModel.warnings?.length && <ul className="mt-2 list-disc pl-4 text-sm text-amber-200">{savedModel.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
+                    {!!savedModel.notes?.length && (
+                      <details className="mt-2 text-xs text-slate-300">
+                        <summary className="cursor-pointer text-cyan-200">{t('notes')}</summary>
+                        <ul className="mt-2 list-disc space-y-1 pl-4">{savedModel.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+                      </details>
+                    )}
                   </>
                 )}
               </PanelState>
@@ -186,7 +192,7 @@ export function FemWorkspace({ projectId, revision, buildingCode, readOnly, flus
                         <span className="block text-sm font-semibold text-slate-100">{runDate(entry.created_at)}</span>
                         <span className="block text-xs text-slate-400">{entry.design_code} · {t('revision', { revision: entry.document_revision ?? '—' })}</span>
                       </span>
-                      <FemVerdict value={entry.summary?.overall_pass} />
+                      <FemVerdict value={entry.summary?.passed} />
                     </button>
                   </li>
                 ))}

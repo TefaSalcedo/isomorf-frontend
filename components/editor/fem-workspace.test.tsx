@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api-client';
 import messages from '@/messages/en.json';
 import { FemWorkspace } from './fem-workspace';
-import { combinations, currentRun, model, previousRun } from './fem-workspace.fixture';
+import { aciCombinations, combinations, currentRun, model, previousRun, previousSummary } from './fem-workspace.fixture';
 
 vi.mock('@/lib/api-client', () => ({
   api: {
@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.analysisCombinations).mockResolvedValue(combinations);
   vi.mocked(api.analysisModel).mockResolvedValue(model);
-  vi.mocked(api.analysisRuns).mockResolvedValue([previousRun]);
+  vi.mocked(api.analysisRuns).mockResolvedValue([previousSummary]);
   vi.mocked(api.analysisRun).mockResolvedValue(previousRun);
   vi.mocked(api.runAnalysis).mockResolvedValue(currentRun);
 });
@@ -58,13 +58,14 @@ describe('FEM workspace', () => {
   it('loads the saved model and updates combinations when the code changes', async () => {
     const user = mount();
     expect(await screen.findByText('4 nodes · 3 frame members')).toBeInTheDocument();
-    expect(await screen.findByText('1.2 × D · 1.6 × L')).toBeInTheDocument();
+    expect(await screen.findByText('1.2 × D · 1.6 × L · 0.5 × S')).toBeInTheDocument();
     expect(api.analysisCombinations).toHaveBeenCalledWith('project-1', 'NSR-10');
-    vi.mocked(api.analysisCombinations).mockResolvedValue([{ id: 'ACI-S1', factors: { L: 1 } }]);
+    vi.mocked(api.analysisCombinations).mockResolvedValue(aciCombinations);
     await user.selectOptions(screen.getByLabelText('Design code'), 'ACI-318');
-    expect(await screen.findByText('ACI-S1')).toBeInTheDocument();
-    expect(screen.queryByText('Gravity strength')).not.toBeInTheDocument();
+    expect(await screen.findByText('1.2 × D · 1.6 × L · 0.3 × S')).toBeInTheDocument();
+    expect(screen.queryByText('NSR-10 B.2.4-2')).not.toBeInTheDocument();
     expect(api.analysisCombinations).toHaveBeenLastCalledWith('project-1', 'ACI-318');
+    expect(api.analysisModel).toHaveBeenLastCalledWith('project-1', { design_code: 'ACI-318' });
   });
 
   it('flushes project changes before displaying a run and switches result combinations', async () => {
@@ -76,20 +77,26 @@ describe('FEM workspace', () => {
     finishSave(true);
     expect(await screen.findByRole('table', { name: 'Nodal displacements' })).toBeInTheDocument();
     expect(api.runAnalysis).toHaveBeenCalledWith('project-1', { design_code: 'NSR-10' });
-    expect(screen.getByRole('table', { name: 'Support reactions' })).toBeInTheDocument();
-    expect(within(screen.getByRole('table', { name: 'Member forces and deflection by station' })).getByText('43.8')).toBeInTheDocument();
-    expect(within(screen.getByRole('table', { name: 'Interior maxima and peak deflection' })).getByText('63.4')).toBeInTheDocument();
+    const reactions = within(screen.getByRole('table', { name: 'Support reactions' }));
+    expect(reactions.getAllByText('338.68978')).toHaveLength(2);
+    const beam = model.members.find(({ element_type }) => element_type === 'beam')!;
+    await user.selectOptions(screen.getByLabelText('Result member'), beam.element_id);
+    const forces = within(screen.getByRole('table', { name: 'Member forces and deflection by station' }));
+    expect(forces.getByText('324.70942')).toBeInTheDocument();
+    expect(forces.getByRole('columnheader', { name: 'Chord-relative deflection (mm)' })).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Member extrema and peak deflections' })).getByText('233.24253')).toBeInTheDocument();
     const checks = within(screen.getByRole('table', { name: 'NSR-10 Título C design checks' }));
-    expect(checks.getByText('Fail')).toBeInTheDocument();
-    expect(checks.getAllByText('Pass')).toHaveLength(4);
-    expect(screen.getByText('Maximum DCR').nextElementSibling).toHaveTextContent('1.14');
-    expect(screen.getByText('Failing members').nextElementSibling).toHaveTextContent('B-01');
+    expect(checks.getAllByText('Fail')).toHaveLength(2);
+    expect(checks.getByText('Pass')).toBeInTheDocument();
+    expect(screen.getByText('Maximum DCR').nextElementSibling).toHaveTextContent('1.1782661');
+    expect(screen.getByText('Failing members').nextElementSibling).toHaveTextContent('4b940eb1');
+    expect(screen.getByText('Governing combination').nextElementSibling).toHaveTextContent('U2');
 
     const selector = screen.getByLabelText('Result combination');
     expect(selector).toHaveValue('U2');
-    await user.selectOptions(selector, 'S1');
-    expect(within(screen.getByRole('table', { name: 'Nodal displacements' })).getByText('0.00028')).toBeInTheDocument();
-    expect(screen.queryByRole('table', { name: 'Support reactions' })).not.toBeInTheDocument();
+    await user.selectOptions(selector, 'S-L');
+    expect(within(screen.getByRole('table', { name: 'Nodal displacements' })).getByText('0.000055429352')).toBeInTheDocument();
+    expect(reactions.getAllByText('195')).toHaveLength(2);
   });
 
   it('reports a save failure without starting analysis', async () => {
@@ -100,21 +107,22 @@ describe('FEM workspace', () => {
   });
 
   it('lets viewers open saved run details even without combination results', async () => {
+    vi.mocked(api.analysisRun).mockResolvedValue({ ...previousRun, results: { ...previousRun.results, combinations: [] } });
     const user = mount({ readOnly: true });
     expect(screen.getByRole('button', { name: 'Run analysis' })).toBeDisabled();
-    await user.click(await screen.findByRole('button', { name: /ACI-318 · Revision 11/ }));
+    await user.click(await screen.findByRole('button', { name: /ACI-318 · Revision 1/ }));
     expect(await screen.findByRole('table', { name: 'ACI 318-19 design checks' })).toBeInTheDocument();
     expect(screen.getByText('No combination results were returned for this run.')).toBeInTheDocument();
-    expect(api.analysisRun).toHaveBeenCalledWith('project-1', 'run-11');
+    expect(api.analysisRun).toHaveBeenCalledWith('project-1', previousSummary.id);
   });
 
   it('shows errors and empty states and retries previews', async () => {
-    vi.mocked(api.analysisCombinations).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(null);
-    vi.mocked(api.analysisModel).mockResolvedValue(null);
+    vi.mocked(api.analysisCombinations).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue([]);
+    vi.mocked(api.analysisModel).mockRejectedValue(new Error('Unavailable'));
     vi.mocked(api.analysisRuns).mockResolvedValue([]);
     const user = mount();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Try refreshing.');
-    expect(screen.getByText('No saved analytical model is available.')).toBeInTheDocument();
+    expect(await screen.findAllByRole('alert')).toHaveLength(2);
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Try refreshing.');
     expect(screen.getByText('No analysis runs have been saved.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.getByText('No load combinations are available for this code.')).toBeInTheDocument());
