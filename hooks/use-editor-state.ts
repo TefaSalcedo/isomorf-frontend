@@ -279,16 +279,18 @@ function wallNeedsJoinRecompute(
   return false;
 }
 
-const concreteDimensions: Partial<Record<ElementType, readonly (readonly [contract: string, geometry: string, scale: number, minimum: number])[]>> = {
+const dimensionAliases: Partial<Record<ElementType, readonly (readonly [contract: string, geometry: string, scale: number, minimum: number])[]>> = {
   stair: [['num_steps', 'step_count', 1, 1], ['riser_c', 'riser', 1000, 0], ['tread_h', 'tread', 1000, 0]],
   wall: [['thickness_tw', 'thickness', 1000, 100]],
   joist: [['width_bw', 'width', 1000, 100]],
   slab: [['thickness_h', 'thickness', 1000, 0]],
+  door: [['width_bo', 'width', 100, 0]],
+  window: [['width_bo', 'width', 100, 0]],
 };
 
-function syncConcreteDimensions(element: ProjectElement, patch: Record<string, unknown>) {
+function syncDimensionAliases(element: ProjectElement, patch: Record<string, unknown>) {
   const properties = { ...element.properties, ...patch } as Record<string, unknown>;
-  for (const [contract, geometry, scale, minimum] of concreteDimensions[element.element_type] ?? []) {
+  for (const [contract, geometry, scale, minimum] of dimensionAliases[element.element_type] ?? []) {
     const contractValue = patch[contract];
     const geometryValue = patch[geometry];
     if (typeof contractValue === 'number') {
@@ -312,7 +314,7 @@ export function applyElementChanges(
   if ('properties' in changes && changes.properties) {
     const level = changes.properties.level_id;
     if (level != null && !isStoryId(level)) return el;
-    next.properties = syncConcreteDimensions(el, changes.properties) as typeof next.properties;
+    next.properties = syncDimensionAliases(el, changes.properties) as typeof next.properties;
   }
   if (changes.x1 !== undefined) next.x1 = changes.x1;
   if (changes.y1 !== undefined) next.y1 = changes.y1;

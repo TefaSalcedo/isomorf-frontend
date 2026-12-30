@@ -3,6 +3,7 @@ import {
   add,
   angleFrom,
   ccwSweep,
+  cmToMeters,
   cross,
   distance,
   dot,
@@ -1006,6 +1007,14 @@ export function applyGrip(el: ProjectElement, grip: Grip, point: Point, wall?: W
       const newStop = startSide ? stop : Math.max(stop + shift, Math.min(wallLength, start + minWidth));
       const local_s = Math.max(0, newStart);
       const width_bo = Math.min(wallLength, newStop) - local_s;
+      if (el.element_type !== 'opening') {
+        return { ...el, properties: {
+          ...el.properties,
+          local_s,
+          width: cmToMeters(width_bo),
+          ...(el.properties.width_bo != null ? { width_bo } : {}),
+        } };
+      }
       return { ...el, properties: { ...el.properties, local_s, width_bo } };
     }
   }

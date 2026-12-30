@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { LocaleProvider } from '@/lib/i18n/locale-context';
-import { createColumn, createLine, createOpening, createWall } from '@/lib/editor/elements';
+import { createColumn, createDoor, createLine, createOpening, createWall, createWindow } from '@/lib/editor/elements';
 import { applyGrip, gripsFor } from '@/lib/editor/edit-ops';
 import { openingPlanPath } from '@/lib/editor/plan-geometry';
 import type { ArcElement, CircleElement, PolylineElement, Project } from '@/types/project';
@@ -28,6 +28,31 @@ function renderEditor() {
 }
 
 describe('wall-hosted opening anchors', () => {
+  it.each([
+    ['door', createDoor, undefined],
+    ['door', createDoor, 50],
+    ['window', createWindow, null],
+    ['window', createWindow, 50],
+  ] as const)('keeps the %s Width field effective after a grip resize (%#)', (_type, create, explicitWidth) => {
+    const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 500, y: 0 });
+    const opening = create('opening', project.id, { x: 20, y: 0 }, { x: 70, y: 0 });
+    opening.properties = { ...opening.properties, host_id: wall.id, local_s: 200, width_bo: explicitWidth };
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [wall, opening] }), { wrapper });
+    const grip = gripsFor(opening, wall).find(({ key }) => key === 'corner:2')!;
+    act(() => result.current.actions.replaceElement(applyGrip(opening, grip, { x: grip.point.x + 30, y: grip.point.y }, wall)));
+    const resized = result.current.state.elements[1];
+    if (resized.element_type !== 'door' && resized.element_type !== 'window') throw new Error('Expected a door or window');
+    expect(resized.properties.width).toBe(0.8);
+    expect(resized.properties.width_bo).toBe(explicitWidth == null ? explicitWidth : 80);
+    expect(openingPlanPath(resized, wall).map(({ x }) => x)).toEqual([200, 280, 280, 200]);
+
+    act(() => result.current.actions.updateElement(opening.id, { properties: { width: 1.2 } }));
+    const edited = result.current.state.elements[1];
+    if (edited.element_type !== 'door' && edited.element_type !== 'window') throw new Error('Expected a door or window');
+    expect(edited.properties.width_bo).toBe(explicitWidth == null ? explicitWidth : 120);
+    expect(openingPlanPath(edited, wall).map(({ x }) => x)).toEqual([200, 320, 320, 200]);
+  });
+
   it.each([[1000, 50, 450], [-1000, 50, 0], [1000, 600, 0]])('clamps a displacement of %s with width %s to %s', (dx, width, expected) => {
     const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 500, y: 0 });
     const opening = createOpening('opening', project.id, { x: 100, y: 0 }, { x: 150, y: 30 });
