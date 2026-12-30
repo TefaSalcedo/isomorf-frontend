@@ -1,5 +1,8 @@
 'use client';
 
+import { PlanGeometryFields } from '@/components/editor/plan-geometry-fields';
+import type { DesignSettings } from '@/types/project';
+
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ConcreteFields, concreteFieldsFor } from './concrete-fields';
@@ -22,6 +25,8 @@ type UpdateManyFn = (ids: string[], changes: Partial<ProjectElement>) => void;
 
 export function PropertiesPanel({
   elements,
+  projectElements = elements,
+  settings = {},
   layers,
   catalog,
   onUpdate,
@@ -33,6 +38,8 @@ export function PropertiesPanel({
   activeDimStyleId,
 }: {
   elements: ProjectElement[];
+  projectElements?: ProjectElement[];
+  settings?: DesignSettings;
   layers: PlanLayer[];
   catalog: CatalogData;
   onUpdate: UpdateFn;
@@ -68,11 +75,13 @@ export function PropertiesPanel({
     );
   }
 
-  return <SingleInspector element={elements[0]} layers={layers} catalog={catalog} onUpdate={onUpdate} onExplode={onExplode} readOnly={readOnly} annotationScale={annotationScale} dimStyles={dimStyles} activeDimStyleId={activeDimStyleId} />;
+  return <SingleInspector element={elements[0]} projectElements={projectElements} settings={settings} layers={layers} catalog={catalog} onUpdate={onUpdate} onExplode={onExplode} readOnly={readOnly} annotationScale={annotationScale} dimStyles={dimStyles} activeDimStyleId={activeDimStyleId} />;
 }
 
 function SingleInspector({
   element: el,
+  projectElements,
+  settings,
   layers,
   catalog,
   onUpdate,
@@ -83,6 +92,8 @@ function SingleInspector({
   activeDimStyleId,
 }: {
   element: ProjectElement;
+  projectElements: ProjectElement[];
+  settings: DesignSettings;
   layers: PlanLayer[];
   catalog: CatalogData;
   onUpdate: UpdateFn;
@@ -209,6 +220,7 @@ function SingleInspector({
 
         <Section title={t('sections.geometry')} defaultOpen>
           <GeometryFields element={el} setProp={setProp} onUpdate={onUpdate} />
+          <PlanGeometryFields element={el} elements={projectElements} settings={settings} change={setProp} />
         </Section>
 
         {concreteFieldsFor(el.element_type) && (

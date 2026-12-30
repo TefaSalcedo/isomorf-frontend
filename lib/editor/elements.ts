@@ -21,6 +21,8 @@ import type {
   OpeningElement,
   LineElement,
   PolylineElement,
+  SplineElement,
+  PolygonElement,
   ArcElement,
   CircleElement,
   EllipseElement,
@@ -30,6 +32,7 @@ import type {
 } from '@/types/project';
 import { ccwSweep, circleThroughPoints, cmToMeters, distance, metersToCm, normalizeAngle, pointsEqual, resolveTJoin } from '@/lib/editor/geometry';
 import { DEFAULT_DIM_STYLES } from '@/lib/editor/annotations';
+import { chainGeometry, closePath, discretizeSpline, polygonPaths, polylinePath } from '@/lib/editor/plan-geometry';
 
 export const WALL_DEFAULT_HEIGHT = 2.5;
 export const WALL_DEFAULT_THICKNESS = 0.15;
@@ -74,6 +77,8 @@ export const DRAW_MODE: Record<ElementType, DrawMode> = {
   opening: 'rect',
   line: 'line',
   polyline: 'poly',
+  spline: 'poly',
+  polygon: 'poly',
   arc: 'arc',
   circle: 'center',
   ellipse: 'rect',
@@ -90,11 +95,12 @@ export const DRAW_MODE: Record<ElementType, DrawMode> = {
   table: 'rect',
 };
 
-/** CAD drawing/annotation primitives (week 8): they carry no structural role,
- *  so the 3D view and the structural selection summary skip them. */
+/** CAD drawing/annotation primitives carry no structural role. */
 export const ANNOTATION_TYPES: ReadonlySet<ElementType> = new Set([
   'line',
   'polyline',
+  'spline',
+  'polygon',
   'arc',
   'circle',
   'ellipse',
@@ -171,6 +177,8 @@ export function defaultPropertiesFor(type: ElementType): Record<string, unknown>
       return {};
     case 'polyline':
       return { points: [], closed: false };
+    case 'spline':
+      return { curve_type: 'bspline', degree: 3, closed: false };
     case 'circle':
       return { radius: 50 };
     case 'arc':
@@ -200,6 +208,39 @@ export function normalizeElement(element: ProjectElement): ProjectElement {
   };
   if (withRefs.element_type === 'beam' && withRefs.properties.length === undefined) {
     withRefs.properties = { ...withRefs.properties, length: cmToMeters(withRefs.length) } as typeof withRefs.properties;
+  }
+  if (withRefs.element_type === 'circle') {
+    const center = withRefs.properties.center ?? { x: withRefs.x1, y: withRefs.y1 };
+    const radius = withRefs.properties.radius ?? (distance({ x: withRefs.x1, y: withRefs.y1 }, { x: withRefs.x2, y: withRefs.y2 }) || 1);
+    return { ...withRefs, x1: center.x, y1: center.y, x2: center.x + radius, y2: center.y, length: 2 * Math.PI * radius, properties: { ...withRefs.properties, center, radius } };
+  }
+  if (withRefs.element_type === 'arc') {
+    const props = withRefs.properties;
+    const center = props.center ?? (Number.isFinite(props.cx) && Number.isFinite(props.cy) ? { x: props.cx, y: props.cy } : null);
+    const start = props.start_angle_rad ?? props.start_angle;
+    const sweep = props.sweep_angle_rad ?? (props.clockwise
+      ? -ccwSweep(props.end_angle, props.start_angle)
+      : ccwSweep(props.start_angle, props.end_angle));
+    if (center && Number.isFinite(start) && Number.isFinite(sweep) && sweep !== 0 && props.radius > 0) {
+      const at = (angle: number) => ({ x: center.x + props.radius * Math.cos(angle), y: center.y + props.radius * Math.sin(angle) });
+      const a = at(start);
+      const b = at(start + sweep);
+      const storedMid = props.through_point ?? props.mid;
+      const midAngle = storedMid && Math.atan2(storedMid.y - center.y, storedMid.x - center.x);
+      const travelled = midAngle == null ? 0 : sweep > 0 ? ccwSweep(start, midAngle) : ccwSweep(midAngle, start);
+      const mid = storedMid && Math.abs(distance(center, storedMid) - props.radius) < 1e-4
+        && travelled > 1e-9 && travelled < Math.abs(sweep) - 1e-9
+        ? storedMid : at(start + sweep / 2);
+      return { ...withRefs, x1: a.x, y1: a.y, x2: b.x, y2: b.y, length: Math.max(1, props.radius * Math.abs(sweep)), properties: {
+        ...props, center, start_angle_rad: start, sweep_angle_rad: sweep,
+        cx: center.x, cy: center.y, start_angle: start, end_angle: start + sweep, clockwise: sweep < 0, mid, through_point: mid,
+      } };
+    }
+    const mid = props.through_point ?? props.mid;
+    if (mid) {
+      const refit = arcSpecFromPoints({ x: withRefs.x1, y: withRefs.y1 }, mid, { x: withRefs.x2, y: withRefs.y2 });
+      if (refit) return { ...withRefs, properties: { ...props, ...refit, mid } };
+    }
   }
   return { ...withRefs, properties: { ...defaultPropertiesFor(withRefs.element_type), ...withRefs.properties } } as ProjectElement;
 }
@@ -488,21 +529,23 @@ export function createPolyline(
 ): PolylineElement {
   const repeatsFirst = points.length > 1 && pointsEqual(points[0], points[points.length - 1]);
   const isClosed = closed || repeatsFirst;
-  const vertices = isClosed && !repeatsFirst ? [...points, points[0]] : points;
-  const first = vertices[0];
-  const last = vertices[vertices.length - 1];
-  const length = vertices.reduce((sum, p, i) => (i === 0 ? 0 : sum + distance(vertices[i - 1], p)), 0);
+  const vertices = isClosed ? closePath(points) : points;
   return {
     ...baseFields(id, projectId),
     element_type: 'polyline',
-    x1: first.x,
-    y1: first.y,
-    x2: last.x,
-    y2: last.y,
-    length: Math.max(1, length),
-    rotation: 0,
+    ...chainGeometry(vertices, [polylinePath(vertices, isClosed)]),
     properties: { points: vertices, closed: isClosed } as PolylineElement['properties'],
   };
+}
+
+export function createSpline(id: string, projectId: string, points: PlanPoint[], closed = false): SplineElement {
+  const properties: SplineElement['properties'] = { curve_type: 'bspline', degree: 3, control_points: points, closed };
+  return { ...baseFields(id, projectId), element_type: 'spline', ...chainGeometry(points, [discretizeSpline(properties)]), properties };
+}
+
+export function createPolygon(id: string, projectId: string, outer_ring: PlanPoint[]): PolygonElement {
+  const properties = { outer_ring };
+  return { ...baseFields(id, projectId), element_type: 'polygon', ...chainGeometry(outer_ring, polygonPaths(properties)), properties };
 }
 
 /** Arc parameters derived from three points on the curve (start, a point on
@@ -511,7 +554,7 @@ export function arcSpecFromPoints(
   p1: PlanPoint,
   mid: PlanPoint,
   p3: PlanPoint,
-): { cx: number; cy: number; radius: number; start_angle: number; end_angle: number; clockwise: boolean } | null {
+): Omit<ArcElement['properties'], 'mid'> | null {
   const circle = circleThroughPoints(p1, mid, p3);
   if (!circle || circle.radius < 1e-6) return null;
   const { center, radius } = circle;
@@ -528,6 +571,10 @@ export function arcSpecFromPoints(
     start_angle: normalizeAngle(startAngle),
     end_angle: normalizeAngle(endAngle),
     clockwise: !onCcwPath,
+    center,
+    start_angle_rad: normalizeAngle(startAngle),
+    sweep_angle_rad: onCcwPath ? ccwSweep(startAngle, endAngle) : -ccwSweep(endAngle, startAngle),
+    through_point: mid,
   };
 }
 
@@ -573,7 +620,7 @@ export function createCircle(id: string, projectId: string, center: PlanPoint, r
     y2: center.y,
     length: 2 * Math.PI * radius,
     rotation: 0,
-    properties: { radius } as CircleElement['properties'],
+    properties: { radius, center },
   };
 }
 

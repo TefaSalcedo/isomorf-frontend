@@ -1,9 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { createColumn, createJoist, createMatFoundation, createSlab, createStair, createWall } from '@/lib/editor/elements';
+import { applyGrip } from '@/lib/editor/edit-ops';
+import { createArc, createColumn, createJoist, createMatFoundation, createSlab, createStair, createWall } from '@/lib/editor/elements';
 import type { ProjectElement } from '@/types/project';
-import { applyElementChanges } from './use-editor-state';
+import { applyElementChanges, propagateEndpointChange } from './use-editor-state';
+
+describe('propagateEndpointChange', () => {
+  it.each(['ground', null])('only propagates to shared endpoints on story %s', (level_id) => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 100, y: 0 };
+    const moved = { x: 150, y: 0 };
+    const source = createWall('source', 'project', start, end, { level_id });
+    const adjacent = createWall('adjacent', 'project', end, { x: 200, y: 0 }, { level_id });
+    const upstairs = { ...adjacent, id: 'upstairs', properties: { ...adjacent.properties, level_id: 'upper' } };
+    const result = propagateEndpointChange([source, adjacent, upstairs], source, start, end, start, moved);
+    expect(result[1]).toMatchObject({ x1: 150, length: 50 });
+    expect(result[2]).toBe(upstairs);
+    expect(propagateEndpointChange([], source, start, end, start, moved)).toEqual([]);
+  });
+});
 
 describe('applyElementChanges', () => {
+  it.each([
+    { sweep_angle_rad: Math.PI / 6 },
+    { end_angle: Math.PI / 6 },
+  ])('keeps a shortened arc short when its endpoint is dragged (%j)', (properties) => {
+    const at = (angle: number) => ({ x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) });
+    const arc = createArc('arc', 'project', at(0), at(Math.PI / 2), at(Math.PI))!;
+    const shortened = applyElementChanges(arc, { properties } as Partial<ProjectElement>, [arc]);
+    if (shortened.element_type !== 'arc') throw new Error('Expected an arc');
+    expect(shortened.properties.mid.x).toBeCloseTo(at(Math.PI / 12).x);
+    expect(shortened.properties.mid.y).toBeCloseTo(at(Math.PI / 12).y);
+    expect(shortened.properties.through_point).toEqual(shortened.properties.mid);
+    const dragged = applyGrip(shortened, { kind: 'end', key: 'end', point: at(Math.PI / 6) }, at(Math.PI / 4));
+    expect(dragged.properties).toMatchObject({ sweep_angle_rad: expect.closeTo(Math.PI / 4) });
+  });
   const start = { x: 0, y: 0 };
   const end = { x: 400, y: 200 };
   it.each([

@@ -286,6 +286,8 @@ describe('offsetElement', () => {
     expect(copy.properties.radius).toBeCloseTo(150);
     expect(copy.properties.cx).toBeCloseTo(0);
     expect(copy.x1).toBeCloseTo(150);
+    expect(copy.properties.through_point).toEqual(copy.properties.mid);
+    expect(distance({ x: copy.properties.cx, y: copy.properties.cy }, copy.properties.mid)).toBeCloseTo(150);
   });
 
   it('refuses to offset unoffsettable types', () => {

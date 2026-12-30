@@ -276,6 +276,7 @@ export function instantiateBlock(def: BlockDefinition, ref: BlockRefElement): Pr
     if (s !== null) {
       const props = { ...(ghost.properties as Record<string, unknown>) };
       for (const key of PLAN_SIZE_KEYS) {
+        if (key === 'radius' && mode === 'arc') continue;
         if (typeof props[key] === 'number') props[key] = (props[key] as number) * s;
       }
       ghost.properties = props as typeof ghost.properties;

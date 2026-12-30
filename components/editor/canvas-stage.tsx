@@ -22,7 +22,8 @@ import {
 import { snapForWall, snapPixelsForZoom, snapToNearest } from '@/lib/editor/snapping';
 import { isElementLocked, isElementVisibleInDiscipline, layerOf, resolveLineStyle } from '@/lib/editor/layers';
 import { annotationHitBounds, blockById, createBlockRef, instantiateBlock } from '@/lib/editor/blocks';
-import type { PlanLayer } from '@/types/project';
+import type { GridSystem, PlanLayer } from '@/types/project';
+import { chainControls, chainPaths, discretizeSpline, gridAxisPaths, isHostedOpening, isOpeningHost, openingPlanPath, wallHostFor } from '@/lib/editor/plan-geometry';
 import {
   applyGrip,
   elementInBox,
@@ -81,6 +82,8 @@ function typeColor(element: ProjectElement): string {
     case 'opening': return '#94a3b8';
     case 'line': return '#cbd5e1';
     case 'polyline': return '#4ade80';
+    case 'spline': return '#c084fc';
+    case 'polygon': return '#5eead4';
     case 'arc': return '#fb923c';
     case 'circle': return '#38bdf8';
     case 'ellipse': return '#a78bfa';
@@ -216,6 +219,7 @@ function useContainerSize() {
 
 type CanvasStageProps = {
   state: EditorState;
+  grids?: GridSystem[];
   displayUnit: DisplayUnit;
   annotationScale: number;
   dimStyles: DimStyle[];
@@ -263,7 +267,7 @@ function editPromptKey(edit: EditSession): string {
   }
 }
 
-export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, activeDimStyleId, actions, stageRef }: CanvasStageProps) {
+export function CanvasStage({ state, grids, displayUnit, annotationScale, dimStyles, activeDimStyleId, actions, stageRef }: CanvasStageProps) {
   const t = useTranslations('editor.canvas');
   const tt = useTranslations('editor.tools');
   const te = useTranslations('editor.edit');
@@ -577,8 +581,9 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
   }, [actions, annotationScale, displayUnit]);
 
   const visibleElements = useMemo(
-    () => state.elements.filter((el) => isElementVisibleInDiscipline(el, state.layers, state.discipline)),
-    [state.elements, state.layers, state.discipline],
+    () => state.elements.filter((el) => isElementVisibleInDiscipline(el, state.layers, state.discipline)
+      && (!state.activeLevelId || !el.properties.level_id || el.properties.level_id === state.activeLevelId)),
+    [state.elements, state.layers, state.discipline, state.activeLevelId],
   );
 
   const intersections = useMemo(() => {
@@ -873,7 +878,7 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
     const snap = element.element_type === 'wall'
       ? snapForWall(rawPoint, visibleElements, zoom, 1, element.id)
       : snapToNearest(rawPoint, visibleElements, zoom, 1, element.id);
-    const next = applyGrip(element, grip, snap?.point ?? rawPoint);
+    const next = applyGrip(element, grip, snap?.point ?? rawPoint, wallHostFor(element, state.elements));
     if (next !== element) actions.replaceElement(next);
     e.target.position({ x: grip.point.x, y: grip.point.y });
   }
@@ -985,8 +990,8 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
   // dashed cyan at their new geometry, clones dashed green, and the
   // originals being transformed are dimmed underneath.
   const editPreview = useMemo(
-    () => (state.edit ? previewEditOutcome(state.edit, visibleElements, hoverId) : null),
-    [state.edit, visibleElements, hoverId],
+    () => (state.edit ? previewEditOutcome(state.edit, state.edit.op === 'mirror' ? state.elements : visibleElements, hoverId) : null),
+    [state.edit, state.elements, visibleElements, hoverId],
   );
   const dimmedIds = useMemo(() => new Set(editPreview?.movedIds ?? []), [editPreview]);
   const pickedIds = useMemo(() => {
@@ -1000,8 +1005,8 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
     if (state.edit || state.readOnly || state.tool !== 'select') return [];
     return visibleElements
       .filter((el) => state.selectedIds.includes(el.id) && !isElementLocked(el, state.layers))
-      .flatMap((el) => gripsFor(el).map((grip) => ({ element: el, grip })));
-  }, [state.edit, state.readOnly, state.tool, state.selectedIds, state.layers, visibleElements]);
+      .flatMap((el) => gripsFor(el, wallHostFor(el, state.elements)).map((grip) => ({ element: el, grip })));
+  }, [state.edit, state.readOnly, state.tool, state.selectedIds, state.layers, state.elements, visibleElements]);
 
   const dragBoxMode: BoxMode | null = dragging && dragStart && dragEnd
     ? (dragEnd.x >= dragStart.x ? 'window' : 'crossing')
@@ -1053,6 +1058,25 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
               listening={false}
             />
             {state.showGrid && <Line points={grid} stroke={COLORS.grid} strokeWidth={1 / zoom} listening={false} />}
+            {grids?.flatMap((system) => gridAxisPaths(system, Math.hypot(size.width + Math.abs(pan.x), size.height + Math.abs(pan.y)) / zoom + Math.hypot(system.origin_x, system.origin_y)).map(({ axis, points }) => {
+              const inset = 20 / zoom;
+              const inside = (p: Point) => p.x * zoom + pan.x >= 20 && p.x * zoom + pan.x <= size.width - 20
+                && p.y * zoom + pan.y >= 20 && p.y * zoom + pan.y <= size.height - 20;
+              const a = points[0];
+              const b = points[points.length - 1];
+              const bubble = points.length > 2 ? points.find(inside)
+                : Array.from({ length: 201 }, (_, i) => ({ x: a.x + (b.x - a.x) * i / 200, y: a.y + (b.y - a.y) * i / 200 })).find(inside);
+              const color = system.locked || axis.locked ? '#64748b' : '#67b8ba';
+              const jog = axis.bubble_jog ? 14 / zoom : 0;
+              return <Group key={`${system.id}:${axis.id}`} listening={false}>
+                <Line points={points.flatMap((p) => [p.x, p.y])} stroke={color} strokeWidth={1 / zoom} dash={[8 / zoom, 6 / zoom]} />
+                {bubble && <>
+                  {jog > 0 && <Line points={[bubble.x, bubble.y, bubble.x + jog, bubble.y + jog]} stroke={color} strokeWidth={1 / zoom} />}
+                  <Circle x={bubble.x + jog} y={bubble.y + jog} radius={inset * 0.55} fill={COLORS.canvas} stroke={color} strokeWidth={1 / zoom} />
+                  <Text x={bubble.x + jog - inset} y={bubble.y + jog - 5 / zoom} width={inset * 2} text={axis.label} align="center" fontSize={10 / zoom} fill={color} />
+                </>}
+              </Group>;
+            }))}
           </Layer>
           <Layer>
             {visibleElements.map((el) => {
@@ -1202,6 +1226,18 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
                 );
               }
 
+              if (isHostedOpening(el) && el.properties.host_id) {
+                const host = state.elements.find((candidate) => candidate.id === el.properties.host_id && isOpeningHost(candidate));
+                if (host && isOpeningHost(host)) {
+                  const points = openingPlanPath(el, host);
+                  if (points.length < 3) return null;
+                  return <Line key={el.id} points={points.flatMap((p) => [p.x, p.y])} closed
+                    fill={COLORS.canvas} stroke={selected ? COLORS.select : '#fbbf24'} strokeWidth={2 / zoom}
+                    dash={[5 / zoom, 3 / zoom]} hitStrokeWidth={12 / zoom}
+                    {...interactive} />;
+                }
+              }
+
               if (el.element_type === 'circle') {
                 const radius = (el.properties as { radius?: number }).radius ?? Math.abs(el.x2 - el.x1);
                 return (
@@ -1223,26 +1259,20 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
                 );
               }
 
-              if (el.element_type === 'polyline') {
-                const points = (el.properties as { points?: Point[] }).points ?? [];
-                const flat = points.length >= 2
-                  ? points.flatMap((p) => [p.x, p.y])
-                  : [el.x1, el.y1, el.x2, el.y2];
+              if (drawMode(el) === 'poly') {
                 return (
-                  <Line
+                  <Group
                     key={el.id}
-                    points={flat}
-                    stroke={stroke}
-                    strokeWidth={resolved.width ?? 2}
-                    dash={resolved.dash}
-                    lineCap="round"
-                    lineJoin="round"
                     opacity={(locked ? 0.45 : 1) * ghostDim}
                     draggable={draggable}
                     onDragEnd={(e) => handleElementDragEnd(e, el, { x: 0, y: 0 })}
-                    hitStrokeWidth={12}
                     {...interactive}
-                  />
+                  >
+                    {chainPaths(el).map((points, index) => points.length >= 2 && (
+                      <Line key={index} points={points.flatMap((p) => [p.x, p.y])} stroke={stroke} strokeWidth={resolved.width ?? 2}
+                        dash={resolved.dash} lineCap="round" lineJoin="round" hitStrokeWidth={12} />
+                    ))}
+                  </Group>
                 );
               }
 
@@ -1517,8 +1547,8 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
                 listening={false}
               />
             ))}
-            {visibleElements.filter((el) => el.element_type === 'polyline').flatMap((el) => {
-              const points = (el.properties as { points?: Point[] }).points ?? [];
+            {visibleElements.filter((el) => drawMode(el) === 'poly').flatMap((el) => {
+              const points = chainControls(el);
               const selected = state.selectedIds.includes(el.id);
               return points.slice(1, -1).map((p, index) => (
                 <Circle
@@ -1608,7 +1638,9 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
               <>
                 {state.draft.vertices.length > 1 && (
                   <Line
-                    points={state.draft.vertices.flatMap((p) => [p.x, p.y])}
+                    points={(state.draft.tool === 'spline'
+                      ? discretizeSpline({ curve_type: 'bspline', control_points: [...state.draft.vertices, state.draft.end] })
+                      : state.draft.vertices).flatMap((p) => [p.x, p.y])}
                     stroke={COLORS.select}
                     strokeWidth={2 / zoom}
                     lineJoin="round"
@@ -1795,8 +1827,13 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
             )}
             {/* Edit-session ghosts: transformed elements in cyan, new clones
                 (copy / offset / array / fillet arc) in green. */}
-            {editPreview?.replaced.map((ghost, index) =>
-              outlineSegments(ghost).map(([a, b], seg) => (
+            {editPreview?.replaced.map((ghost, index) => {
+              const wall = state.edit?.op === 'mirror' ? wallHostFor(ghost, state.elements) : undefined;
+              const mirroredWall = wall && editPreview.replaced.find((element) => element.id === wall.id);
+              const cut = wall && isHostedOpening(ghost)
+                ? openingPlanPath(ghost, mirroredWall?.element_type === 'wall' ? mirroredWall : wall) : null;
+              const segments = cut ? cut.map((point, i) => [point, cut[(i + 1) % cut.length]]) : outlineSegments(ghost);
+              return segments.map(([a, b], seg) => (
                 <Line
                   key={`ghost-edit-${index}-${seg}`}
                   points={[a.x, a.y, b.x, b.y]}
@@ -1806,8 +1843,8 @@ export function CanvasStage({ state, displayUnit, annotationScale, dimStyles, ac
                   opacity={0.85}
                   listening={false}
                 />
-              )),
-            )}
+              ));
+            })}
             {editPreview?.added.map((ghost, index) =>
               outlineSegments(ghost).map(([a, b], seg) => (
                 <Line
@@ -2172,9 +2209,9 @@ function GhostItem({
     return <Circle x={element.x1} y={element.y1} radius={radius} stroke={stroke} strokeWidth={resolved.width ?? 2} dash={resolved.dash} listening={false} />;
   }
   if (mode === 'poly') {
-    const points = ((element.properties as { points?: Point[] }).points ?? []).flatMap((p) => [p.x, p.y]);
-    if (points.length < 4) return null;
-    return <Line points={points} stroke={stroke} strokeWidth={resolved.width ?? 2} dash={resolved.dash} lineCap="round" lineJoin="round" listening={false} />;
+    return <>{chainPaths(element).map((path, index) => path.length >= 2 && (
+      <Line key={index} points={path.flatMap((p) => [p.x, p.y])} stroke={stroke} strokeWidth={resolved.width ?? 2} dash={resolved.dash} lineCap="round" lineJoin="round" listening={false} />
+    ))}</>;
   }
   if (mode === 'arc') {
     const props = (element as ArcElement).properties;

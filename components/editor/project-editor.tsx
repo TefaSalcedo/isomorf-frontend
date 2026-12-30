@@ -15,6 +15,7 @@ import { SelectionSummary } from '@/components/editor/selection-summary';
 import { ProjectSettingsPanel } from '@/components/editor/project-settings-panel';
 import { LoadEditor } from '@/components/editor/load-editor';
 import { LayersPanel } from '@/components/editor/layers-panel';
+import { AxesLevelsPanel } from '@/components/editor/axes-levels-panel';
 import { MobileToolbar } from '@/components/editor/mobile-toolbar';
 import { FemWorkspace } from '@/components/editor/fem-workspace';
 import { HistoryPanel } from '@/components/editor/history-panel';
@@ -28,7 +29,7 @@ import { buildEditorCommands, type EditorView } from '@/lib/editor/commands';
 import { api, ApiError } from '@/lib/api-client';
 import { emptyCatalog, type CatalogData } from '@/lib/editor/catalog';
 import { createBlockFromSelection } from '@/lib/editor/blocks';
-import type { BlockCreatePayload, DocumentState, MaterialCategory, Project, ProjectElement, SectionShape } from '@/types/project';
+import type { BlockCreatePayload, DesignSettings, DocumentState, MaterialCategory, Project, ProjectElement, SectionShape } from '@/types/project';
 import { defaultDesignSettings } from '@/lib/editor/elements';
 import { ensureLayers, isElementVisibleInDiscipline } from '@/lib/editor/layers';
 import { DISCIPLINE_VIEWS } from '@/lib/editor/discipline';
@@ -69,6 +70,8 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
   const [designSettings, setDesignSettings] = useState<Project['design_settings']>(
     ensureAnnotationSettings(initialProject.design_settings ?? defaultDesignSettings(), locale),
   );
+  const stories = [...(designSettings.stories ?? [])].sort((a, b) => a.elevation_z - b.elevation_z);
+  const activeStory = stories.find((story) => story.id === state.activeLevelId);
   const [activeView, setActiveView] = useState<EditorView>('2d');
   const [catalog, setCatalog] = useState<CatalogData>(emptyCatalog);
   const [mobilePanel, setMobilePanel] = useState<'none' | 'tools' | 'inspector'>('none');
@@ -114,8 +117,8 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
     savingRef.current = true;
     setSaving(true);
     actions.clearError();
-    const elementsSnapshot = state.elements;
-    const layersSnapshot = state.layers;
+    const elementsSnapshot = stateRef.current.elements;
+    const layersSnapshot = stateRef.current.layers;
     const run = (async () => {
       try {
         const settingsToSave = { ...ensureAnnotationSettings(designSettingsRef.current, locale), layers: layersSnapshot };
@@ -186,6 +189,40 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
       layers: ensureLayers(doc.design_settings?.layers),
     });
     actions.applyDocument(doc.elements, doc.design_settings, doc.revision, doc.head_revision);
+    if (stateRef.current.activeLevelId && !doc.design_settings.stories?.some((story) => story.id === stateRef.current.activeLevelId)) {
+      actions.setActiveLevel(null);
+    }
+  }
+
+  async function saveGeometrySettings<T extends Partial<DesignSettings>>(write: () => Promise<T>): Promise<T> {
+    if (!(await flushPendingSave())) throw new Error(t('errors.pendingSave'));
+    savingRef.current = true;
+    setSaving(true);
+    const run = (async () => {
+      const patch = await write();
+      const settings = { ...designSettingsRef.current, ...patch };
+      designSettingsRef.current = settings;
+      setDesignSettings(settings);
+      initialSettingsRef.current = JSON.stringify({ ...settings, layers: stateRef.current.layers });
+      if (patch.stories && stateRef.current.activeLevelId && !patch.stories.some((story) => story.id === stateRef.current.activeLevelId)) {
+        actions.setActiveLevel(null);
+      }
+      const project = await api.project(initialProject.id);
+      actions.markSaved(project.current_revision ?? stateRef.current.revision, project.head_revision ?? stateRef.current.headRevision, true);
+      return patch;
+    })();
+    savePromiseRef.current = run.then(() => undefined, () => undefined);
+    try {
+      return await run;
+    } finally {
+      savePromiseRef.current = null;
+      savingRef.current = false;
+      setSaving(false);
+      if (pendingSaveRef.current) {
+        pendingSaveRef.current = false;
+        if (hasUnsavedChanges()) void saveRef.current();
+      }
+    }
   }
 
   async function runHistoryAction(action: () => Promise<DocumentState>) {
@@ -414,6 +451,14 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
         readOnly={readOnly}
       />
     );
+  } else if (state.activeSection === 'axes') {
+    rightPanel = <AxesLevelsPanel
+      grids={{ grid_systems: designSettings.grid_systems ?? [], glue_elements: designSettings.glue_elements ?? true }}
+      stories={stories}
+      readOnly={readOnly}
+      onSaveGrids={(payload) => saveGeometrySettings(() => api.updateProjectGrids(initialProject.id, payload))}
+      onSaveLevels={(payload) => saveGeometrySettings(() => api.updateProjectLevels(initialProject.id, payload))}
+    />;
   } else if (state.activeSection === 'catalog') {
     rightPanel = <CatalogPanel catalog={catalog} actions={catalogActions} readOnly={readOnly} />;
   } else if (state.activeSection === 'blocks') {
@@ -451,6 +496,8 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
     rightPanel = (
       <PropertiesPanel
         elements={selectedElements}
+        projectElements={state.elements}
+        settings={designSettings}
         layers={state.layers}
         catalog={catalog}
         onUpdate={actions.updateElement}
@@ -467,6 +514,7 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
   const canvas = activeView === '3d' ? (
     <Model3DPreview
       elements={state.elements}
+      stories={designSettings.stories}
       blocks={state.blocks}
       layers={state.layers}
       discipline={state.discipline}
@@ -499,6 +547,7 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
   ) : (
     <CanvasStage
       state={state}
+      grids={designSettings.grid_systems}
       actions={actions}
       stageRef={stageRef}
       displayUnit={designSettings.unit ?? 'm'}
@@ -557,6 +606,14 @@ export function ProjectEditor({ initialProject }: { initialProject: Project }) {
           ))}
         </div>
         <div className="flex items-center gap-3 text-xs" aria-live="polite">
+          <label className="flex items-center gap-1 text-slate-300">
+            {t('axes.activeLevel')}
+            <select value={activeStory?.id ?? ''} onChange={(event) => actions.setActiveLevel(event.target.value || null)}
+              className="rounded border border-slate-700 bg-slate-900 p-1 text-slate-100">
+              <option value="">{t('axes.allLevels')}</option>
+              {stories.map((story) => <option key={story.id} value={story.id}>{story.name} · {story.elevation_z} cm</option>)}
+            </select>
+          </label>
           <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 font-semibold text-cyan-200">{t(`discipline.plans.${state.discipline}`)}</span>
           <span className="text-slate-400">{t('discipline.visibleCount', { count: disciplineCount })}</span>
         </div>
