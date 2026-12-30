@@ -52,6 +52,31 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('LoadEditor', () => {
+  it.each([
+    ['Surface', 'kN/m²'], ['Earth pressure', 'kN/m²'], ['Superimposed dead', 'kN/m²'],
+    ['Roof live', 'kN/m²'], ['Hail', 'kN/m²'], ['Point', 'kN'], ['Distributed', 'kN/m'],
+  ])('uses the default unit for %s', async (type, unit) => {
+    renderLoadEditor([]);
+    await screen.findByText('1 load cases · Inputs only');
+    click(type);
+    expect(screen.getByLabelText('Unit')).toHaveValue(unit);
+  });
+
+  it('updates standard units with distribution and leaves custom and cleared units alone', async () => {
+    renderLoadEditor([]);
+    await screen.findByText('1 load cases · Inputs only');
+    click('Distributed');
+    const unit = screen.getByLabelText('Unit');
+    const distribution = screen.getByLabelText('Distribution');
+    for (const [value, expected] of [['area', 'kN/m²'], ['point', 'kN'], ['line', 'kN/m'], ['', 'kN/m']]) {
+      fireEvent.change(distribution, { target: { value } });
+      expect(unit).toHaveValue(expected);
+    }
+    fireEvent.change(unit, { target: { value: 'Pa' } });
+    fireEvent.change(distribution, { target: { value: 'area' } });
+    expect(unit).toHaveValue('Pa');
+  });
+
   it('saves a load against the selected beam, not the first beam', async () => {
     renderLoadEditor(['beam-2']);
     await screen.findByText('1 load cases · Inputs only');

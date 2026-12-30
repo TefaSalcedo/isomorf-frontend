@@ -1,4 +1,5 @@
 import { useTranslations } from 'next-intl';
+import { DEFAULT_CONCRETE } from '@/lib/engineering/member-design';
 import type { BeamProperties, ColumnProperties, ConcreteCommonProperties, ElementType, FoundationCommonProperties, JoistProperties, ProjectElement, SlabProperties, StairProperties, WallProperties } from '@/types/project';
 import { StructuralField, type StructuralFieldSpec } from './structural-inputs';
 
@@ -126,6 +127,25 @@ export function concreteFieldsFor(type: ElementType): Record<string, StructuralF
   return Object.hasOwn(byType, type) ? byType[type as ConcreteType] : undefined;
 }
 
+function concretePatch(element: ProjectElement, key: string, value: unknown): Record<string, unknown> {
+  const patch = { [key]: value };
+  if (typeof value !== 'number' || (element.element_type !== 'beam' && element.element_type !== 'column' && element.element_type !== 'grade_beam')) {
+    return patch;
+  }
+  const { concrete, fc_mpa, fy_mpa, cover_mm } = element.properties;
+  const current = concrete ?? {
+    fc: fc_mpa ?? DEFAULT_CONCRETE.fc,
+    fy: fy_mpa ?? DEFAULT_CONCRETE.fy,
+    cover: cover_mm == null ? DEFAULT_CONCRETE.cover : cover_mm / 1000,
+  };
+  switch (key) {
+    case 'fc_mpa': return { ...patch, concrete: { ...current, fc: value } };
+    case 'fy_mpa': return { ...patch, concrete: { ...current, fy: value } };
+    case 'cover_mm': return { ...patch, concrete: { ...current, cover: value / 1000 } };
+    default: return patch;
+  }
+}
+
 export function ConcreteFields({ element, onChange }: {
   element: ProjectElement;
   onChange: (patch: Record<string, unknown>) => void;
@@ -136,7 +156,7 @@ export function ConcreteFields({ element, onChange }: {
   const properties = element.properties as Record<string, unknown>;
   const render = (all: Record<string, StructuralFieldSpec>) => Object.entries(all).map(([key, spec]) => (
     <div key={key} className={spec.kind === 'number' ? 'min-w-0' : 'col-span-2'}>
-      <StructuralField spec={spec} label={t(`fields.${key}`)} value={properties[key]} onChange={(value) => onChange({ [key]: value })} />
+      <StructuralField spec={spec} label={t(`fields.${key}`)} value={properties[key]} onChange={(value) => onChange(concretePatch(element, key, value))} />
     </div>
   ));
 

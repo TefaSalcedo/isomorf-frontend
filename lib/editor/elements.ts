@@ -162,7 +162,7 @@ export function defaultPropertiesFor(type: ElementType): Record<string, unknown>
     case 'footing':
       return { depth: FOOTING_DEFAULT_DEPTH, top_elevation: 0 };
     case 'mat_foundation':
-      return { depth: 0.5, top_elevation: 0, foundation_subtype: 'mat_foundation', subgrade_modulus_ks: 25000, q_adm: 200 };
+      return { depth: 0.5, top_elevation: 0, foundation_subtype: 'mat_foundation' };
     case 'stair':
       return { step_count: 14, tread: STAIR_DEFAULT_TREAD, riser: STAIR_DEFAULT_RISER, base_elevation: 0, run_axis: 'x' };
     case 'ramp':
@@ -454,7 +454,9 @@ function createRect<T extends SlabElement | FootingElement | MatFoundationElemen
     ...baseFields(id, projectId),
     element_type: type,
     ...rectGeometry(start, end),
-    properties: defaultPropertiesFor(type),
+    properties: type === 'mat_foundation'
+      ? { ...defaultPropertiesFor(type), subgrade_modulus_ks: 25000, q_adm: 200 }
+      : defaultPropertiesFor(type),
   } as T;
 }
 

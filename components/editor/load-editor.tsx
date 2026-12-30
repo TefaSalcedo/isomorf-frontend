@@ -56,6 +56,18 @@ const typeFields: Partial<Record<LoadType, readonly PositionKey[]>> = {
 };
 const lineFields = ['w_start', 'w_end', 'projection'] as const;
 const pointFields = ['fx', 'fy', 'fz', 'mx', 'my', 'mz'] as const;
+const areaLoadTypes: ReadonlySet<LoadType> = new Set(['surface', 'earth_pressure', 'superimposed_dead', 'roof_live', 'hail']);
+const standardUnits = new Set(['kN', 'kN/m', 'kN/m²']);
+
+function unitForDistribution(distribution: unknown): string | undefined {
+  switch (distribution) {
+    case 'area': return 'kN/m²';
+    case 'point': return 'kN';
+    case 'line':
+    case 'uniform':
+    case 'trapezoidal': return 'kN/m';
+  }
+}
 
 function fieldsForLoad({ load_type: type, position }: LoadDraft): PositionKey[] {
   return [
@@ -162,7 +174,7 @@ function LoadWorkspace({ projectId, state, readOnly }: Props) {
     const elementId = state.selectedIds.length === 1
       ? state.elements.find(({ id }) => id === state.selectedIds[0])?.id ?? null
       : null;
-    const unit = type === 'point' ? 'kN' : ['surface', 'hail', 'earth_pressure'].includes(type) ? 'kN/m²' : 'kN/m';
+    const unit = type === 'point' ? 'kN' : areaLoadTypes.has(type) ? 'kN/m²' : 'kN/m';
     setMagnitude('1');
     setLoadDraft({ element_id: elementId, load_type: type, magnitude: 1, unit, direction: '-Y', position: {} });
     setMessage('');
@@ -181,7 +193,10 @@ function LoadWorkspace({ projectId, state, readOnly }: Props) {
       const position: LoadPosition = { ...draft.position };
       if (value === undefined) delete position[key];
       else Object.assign(position, { [key]: value });
-      return { ...draft, position };
+      const unit = key === 'distribution' && standardUnits.has(draft.unit)
+        ? unitForDistribution(value) ?? draft.unit
+        : draft.unit;
+      return { ...draft, position, unit };
     });
   }
 
