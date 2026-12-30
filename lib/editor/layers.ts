@@ -1,5 +1,6 @@
 import { translate, type Locale } from '@/lib/i18n/messages';
 import type { Linetype, PlanLayer, ProjectElement } from '@/types/project';
+import { disciplineForType, disciplineIncludes, elementDiscipline, type DisciplineView } from '@/lib/editor/discipline';
 
 export const LAYER_PALETTE = [
   '#1f2937',
@@ -29,8 +30,14 @@ export function ensureLayers(layers: PlanLayer[] | undefined, locale: Locale = '
 
 export function defaultLayerFor(elementType: ProjectElement['element_type']): string {
   if (elementType === 'door' || elementType === 'window' || elementType === 'opening') return 'openings';
-  if (elementType === 'wall' || elementType === 'stair' || elementType === 'ramp') return 'architecture';
-  return 'structure';
+  if (elementType === 'slab' || disciplineForType(elementType) === 'structure') return 'structure';
+  return 'architecture';
+}
+
+export function resolveNewElementLayerId(elementType: ProjectElement['element_type'], layers: PlanLayer[], activeLayerId: string): string {
+  if (activeLayerId !== 'architecture' && activeLayerId !== 'structure' && activeLayerId !== 'openings') return activeLayerId;
+  const defaultId = defaultLayerFor(elementType);
+  return layers.some((layer) => layer.id === defaultId) ? defaultId : activeLayerId;
 }
 
 export function createLayer(index: number, locale: Locale = 'en'): PlanLayer {
@@ -50,6 +57,10 @@ export function layerOf(element: ProjectElement, layers: PlanLayer[]): PlanLayer
 
 export function isElementVisible(element: ProjectElement, layers: PlanLayer[]): boolean {
   return layerOf(element, layers)?.visible ?? true;
+}
+
+export function isElementVisibleInDiscipline(element: ProjectElement, layers: PlanLayer[], discipline: DisciplineView): boolean {
+  return isElementVisible(element, layers) && disciplineIncludes(discipline, elementDiscipline(element));
 }
 
 export function isElementLocked(element: ProjectElement, layers: PlanLayer[]): boolean {

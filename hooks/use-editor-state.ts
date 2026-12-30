@@ -58,7 +58,8 @@ import {
 } from '@/lib/editor/edit-ops';
 import { parsePointInput, resolvePoint } from '@/lib/editor/coords';
 import { displayToCm, type DisplayUnit } from '@/lib/editor/units';
-import { createLayer, defaultLayerFor, ensureLayers, isElementLocked } from '@/lib/editor/layers';
+import { createLayer, defaultLayerFor, ensureLayers, isElementLocked, isElementVisibleInDiscipline, resolveNewElementLayerId } from '@/lib/editor/layers';
+import { disciplineForType, disciplineIncludes, type DisciplineView } from '@/lib/editor/discipline';
 import { blockById, createBlockRef, explodeBlockRef } from '@/lib/editor/blocks';
 import { useLocale } from '@/lib/i18n/locale-context';
 import type { Locale } from '@/lib/i18n/messages';
@@ -118,6 +119,7 @@ export type EditorState = {
   polarEnabled: boolean;
   cleanMode: boolean;
   activeSection: ActiveSection;
+  discipline: DisciplineView;
   layers: PlanLayer[];
   activeLayerId: string;
   /** Project block library (server rows) plus the definition currently
@@ -140,6 +142,7 @@ export type EditorState = {
 export type EditorAction =
   | { type: 'load'; project: Project; locale?: Locale }
   | { type: 'setTool'; tool: Tool }
+  | { type: 'setDiscipline'; discipline: DisciplineView }
   | { type: 'setSection'; section: ActiveSection }
   | { type: 'select'; id: string; add: boolean }
   | { type: 'selectMany'; ids: string[] }
@@ -445,8 +448,16 @@ function commitEdits(state: EditorState, replaced: ProjectElement[], added: Proj
  *  tools' snap behaviour). ``exact`` bypasses snapping for typed input. */
 function editSnapPoint(state: EditorState, point: Point, exact?: boolean): { point: Point; snap: SnapResult | null } {
   if (exact || !state.snapEnabled) return { point, snap: null };
-  const snap = snapToNearest(point, state.elements, state.viewport.zoom, WORLD_PER_PIXEL);
+  const snap = snapToNearest(point, visibleElements(state), state.viewport.zoom, WORLD_PER_PIXEL);
   return { point: snap?.point ?? point, snap };
+}
+
+function visibleElements(state: EditorState): ProjectElement[] {
+  return state.elements.filter((element) => isElementVisibleInDiscipline(element, state.layers, state.discipline));
+}
+
+function viewForTool(discipline: DisciplineView, tool: Tool): DisciplineView {
+  return tool === 'select' || disciplineIncludes(discipline, disciplineForType(tool)) ? discipline : 'unified';
 }
 
 function dedupePoints(points: Point[]): Point[] {
@@ -677,7 +688,19 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     }
     case 'setTool':
       if (state.readOnly && action.tool !== 'select') return state;
-      return { ...state, tool: action.tool, draft: null, edit: null, annotationEditingId: null, annotationEditingNew: false };
+      return { ...state, tool: action.tool, discipline: viewForTool(state.discipline, action.tool), draft: null, edit: null, annotationEditingId: null, annotationEditingNew: false };
+    case 'setDiscipline': {
+      if (state.discipline === action.discipline) return state;
+      const visibleIds = new Set(visibleElements({ ...state, discipline: action.discipline }).map((element) => element.id));
+      return {
+        ...state,
+        discipline: action.discipline,
+        tool: viewForTool(action.discipline, state.tool) === action.discipline ? state.tool : 'select',
+        selectedIds: state.selectedIds.filter((id) => visibleIds.has(id)),
+        draft: null,
+        edit: null,
+      };
+    }
     case 'setSection':
       return { ...state, activeSection: action.section };
     case 'select': {
@@ -737,11 +760,11 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     }
     case 'armBlock': {
       if (state.readOnly || !blockById(state.blocks, action.blockId)) return state;
-      return { ...state, tool: 'block_ref', armedBlockId: action.blockId, draft: null, edit: null };
+      return { ...state, tool: 'block_ref', discipline: viewForTool(state.discipline, 'block_ref'), armedBlockId: action.blockId, draft: null, edit: null };
     }
     case 'armDimension':
       if (state.readOnly) return state;
-      return { ...state, tool: 'dimension', dimKind: action.kind, draft: null, edit: null };
+      return { ...state, tool: 'dimension', discipline: viewForTool(state.discipline, 'dimension'), dimKind: action.kind, draft: null, edit: null };
     case 'setAnnotationEditing':
       if (state.readOnly) return state;
       return { ...state, annotationEditingId: action.id, annotationEditingNew: false };
@@ -803,8 +826,9 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, viewport: { zoom: 1, pan: { x: 0, y: 0 } } };
     case 'beginDraft': {
       if (state.tool === 'select') return state;
-      const columnAnchor = state.tool === 'wall' ? findColumnContainingPoint(action.point, state.elements) : null;
-      const wallStart = columnAnchor ? snapWallStart(action.point, action.point, state.elements) : null;
+      const candidates = visibleElements(state);
+      const columnAnchor = state.tool === 'wall' ? findColumnContainingPoint(action.point, candidates) : null;
+      const wallStart = columnAnchor ? snapWallStart(action.point, action.point, candidates) : null;
       const dimensionTarget = action.dimensionTarget;
       const targetCenter = dimensionTarget?.element_type === 'circle'
         ? { x: dimensionTarget.x1, y: dimensionTarget.y1 }
@@ -813,8 +837,8 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
           : null;
       const snap = wallStart ?? (dimensionTarget ? null : state.snapEnabled
         ? (state.tool === 'column'
-            ? snapForColumn(action.point, state.elements, state.viewport.zoom, WORLD_PER_PIXEL)
-            : applySnap(action.point, state.elements, state.viewport.zoom, state.tool))
+            ? snapForColumn(action.point, candidates, state.viewport.zoom, WORLD_PER_PIXEL)
+            : applySnap(action.point, candidates, state.viewport.zoom, state.tool))
         : null);
       const start = targetCenter ?? (snap ? snap.point : action.point);
       const isStartT = snap?.target.type === 'midpoint';
@@ -844,8 +868,9 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       if (action.exact) {
         return { ...state, draft: { ...draft, end: raw, snap: null, polar: false } };
       }
+      const candidates = visibleElements(state);
       const anchoredStart = draft.tool === 'wall' && draft.columnAnchorId
-        ? snapWallStart(draft.startInput, raw, state.elements)
+        ? snapWallStart(draft.startInput, raw, candidates)
         : null;
       const start = anchoredStart?.point ?? draft.start;
 
@@ -853,8 +878,8 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       if (mode === 'point') {
         let endSnap = state.snapEnabled
           ? (draft.tool === 'column'
-              ? snapForColumn(raw, state.elements, state.viewport.zoom, WORLD_PER_PIXEL)
-              : snapToNearest(raw, state.elements, state.viewport.zoom, WORLD_PER_PIXEL))
+              ? snapForColumn(raw, candidates, state.viewport.zoom, WORLD_PER_PIXEL)
+              : snapToNearest(raw, candidates, state.viewport.zoom, WORLD_PER_PIXEL))
           : null;
         if (endSnap && pointsEqual(endSnap.point, draft.start)) endSnap = null;
         const end = endSnap ? endSnap.point : raw;
@@ -862,13 +887,13 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       }
 
       if (mode === 'rect') {
-        let endSnap = state.snapEnabled ? snapToNearest(raw, state.elements, state.viewport.zoom, WORLD_PER_PIXEL) : null;
+        let endSnap = state.snapEnabled ? snapToNearest(raw, candidates, state.viewport.zoom, WORLD_PER_PIXEL) : null;
         if (endSnap && pointsEqual(endSnap.point, draft.start)) endSnap = null;
         const end = endSnap ? endSnap.point : raw;
         return { ...state, draft: { ...draft, end, snap: endSnap } };
       }
 
-      let endSnap = state.snapEnabled ? applySnap(raw, state.elements, state.viewport.zoom, draft.tool, draft.start) : null;
+      let endSnap = state.snapEnabled ? applySnap(raw, candidates, state.viewport.zoom, draft.tool, draft.start) : null;
       if (endSnap && pointsEqual(endSnap.point, draft.start)) endSnap = null;
       let end = raw;
       let host = draft.host;
@@ -934,7 +959,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
           return { ...state, draft: null };
         }
       }
-      const placed = withLayer(created, state.activeLayerId);
+      const placed = withLayer(created, resolveNewElementLayerId(created.element_type, state.layers, state.activeLayerId));
       // Block insertion stays armed like AutoCAD's INSERT: the preview
       // re-anchors on the next mouse move and every click drops another
       // instance until Escape returns to the select tool.
@@ -1020,7 +1045,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
             const result = filletLines(first, clicked, edit.value ?? 0);
             if (!result) return { ...state, edit: { ...touched, phase: 'base', pickedId: null } };
             const sourceLayer = (first.properties as { layer_id?: string | null }).layer_id;
-            const additions = result.arc ? [withLayer(result.arc, sourceLayer ?? state.activeLayerId)] : [];
+            const additions = result.arc ? [withLayer(result.arc, sourceLayer ?? resolveNewElementLayerId('arc', state.layers, state.activeLayerId))] : [];
             const committed = commitEdits(state, [result.a, result.b], additions);
             return { ...committed, edit: { ...touched, phase: 'base', pickedId: null } };
           }
@@ -1284,6 +1309,7 @@ const initialState: EditorState = {
   polarEnabled: true,
   cleanMode: false,
   activeSection: 'draw',
+  discipline: 'unified',
   layers: ensureLayers(undefined),
   activeLayerId: ensureLayers(undefined)[0].id,
   blocks: [],
@@ -1316,6 +1342,7 @@ export function useEditorState(project: Project) {
   const actions = useMemo(
     () => ({
       setTool: (tool: Tool) => dispatch({ type: 'setTool', tool }),
+      setDiscipline: (discipline: DisciplineView) => dispatch({ type: 'setDiscipline', discipline }),
       setSection: (section: ActiveSection) => dispatch({ type: 'setSection', section }),
       select: (id: string, add: boolean) => dispatch({ type: 'select', id, add }),
       selectMany: (ids: string[]) => dispatch({ type: 'selectMany', ids }),

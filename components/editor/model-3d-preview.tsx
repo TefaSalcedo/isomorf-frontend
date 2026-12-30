@@ -15,6 +15,7 @@ import type {
   GradeBeamElement,
   OpeningElement,
   PileElement,
+  PlanLayer,
   ProjectElement,
   RampElement,
   SlabElement,
@@ -24,12 +25,15 @@ import type {
 } from '@/types/project';
 import { ANNOTATION_TYPES } from '@/lib/editor/elements';
 import { blockById, instantiateBlock } from '@/lib/editor/blocks';
+import type { DisciplineView } from '@/lib/editor/discipline';
+import { isElementVisibleInDiscipline } from '@/lib/editor/layers';
 
 function cmToMeters(value: number): number {
   return value / 100;
 }
 
 const SELECT_COLOR = '#22d3ee';
+const NO_LAYERS: PlanLayer[] = [];
 
 function planCenter(el: ProjectElement): { x: number; z: number } {
   return { x: cmToMeters((el.x1 + el.x2) / 2), z: -cmToMeters((el.y1 + el.y2) / 2) };
@@ -57,7 +61,7 @@ function Mesh({ children, selected, onSelect, ...props }: Selectable & { childre
   );
 }
 
-function WallMesh({ wall, selected, onSelect }: { wall: WallElement } & Selectable) {
+function WallMesh({ wall, selected, onSelect, translucent }: { wall: WallElement; translucent: boolean } & Selectable) {
   const startX = cmToMeters(wall.x1);
   const startZ = -cmToMeters(wall.y1);
   const endX = cmToMeters(wall.x2);
@@ -72,7 +76,7 @@ function WallMesh({ wall, selected, onSelect }: { wall: WallElement } & Selectab
   return (
     <Mesh position={[x, base + height / 2, z]} rotation={[0, wall.rotation, 0]} selected={selected} onSelect={onSelect}>
       <boxGeometry args={[length, height, thickness]} />
-      <meshStandardMaterial color={selected ? SELECT_COLOR : '#64748b'} transparent opacity={0.95} />
+      <meshStandardMaterial color={selected ? SELECT_COLOR : '#64748b'} transparent={translucent && !selected} opacity={translucent && !selected ? 0.45 : 1} />
     </Mesh>
   );
 }
@@ -268,19 +272,19 @@ function PileMesh({ pile, selected, onSelect }: { pile: PileElement } & Selectab
   );
 }
 
-function ElementMesh({ element, selectedIds, onSelectElement }: { element: ProjectElement; selectedIds: string[]; onSelectElement?: (id: string) => void }) {
+function ElementMesh({ element, discipline, selectedIds, onSelectElement }: { element: ProjectElement; discipline: DisciplineView; selectedIds: string[]; onSelectElement?: (id: string) => void }) {
   const props = {
     selected: selectedIds.includes(element.id),
     onSelect: () => onSelectElement?.(element.id),
   };
   switch (element.element_type) {
     case 'wall':
-      return <WallMesh wall={element} {...props} />;
+      return <WallMesh wall={element} translucent={discipline === 'unified'} {...props} />;
     case 'column':
       return <ColumnMesh column={element} {...props} />;
     case 'beam': {
       const p = element.properties;
-      return <HorizontalMemberMesh element={element} width={p.width} height={p.height} topElevation={p.top_elevation ?? 2.5} color="#64748b" {...props} />;
+      return <HorizontalMemberMesh element={element} width={p.width} height={p.height} topElevation={p.top_elevation ?? 2.5} color="#a78bfa" {...props} />;
     }
     case 'joist': {
       const p = (element as JoistElement).properties;
@@ -331,11 +335,15 @@ function sceneBounds(elements: ProjectElement[]) {
 export function Model3DPreview({
   elements,
   blocks = [],
+  layers = NO_LAYERS,
+  discipline = 'unified',
   selectedIds = [],
   onSelectElement,
 }: {
   elements: ProjectElement[];
   blocks?: BlockDefinition[];
+  layers?: PlanLayer[];
+  discipline?: DisciplineView;
   selectedIds?: string[];
   onSelectElement?: (id: string) => void;
 }) {
@@ -347,6 +355,7 @@ export function Model3DPreview({
     const ghostParent = new Map<string, string>();
     const expanded: ProjectElement[] = [];
     for (const el of elements) {
+      if (!isElementVisibleInDiscipline(el, layers, discipline)) continue;
       if (el.element_type === 'block_ref') {
         const def = blockById(blocks, (el.properties as { block_id?: string }).block_id);
         if (def) {
@@ -365,7 +374,7 @@ export function Model3DPreview({
       ),
       ghostParent,
     };
-  }, [elements, blocks]);
+  }, [elements, blocks, layers, discipline]);
   const effectiveSelected = useMemo(() => {
     const ids = new Set(selectedIds);
     for (const [ghostId, parentId] of ghostParent) {
@@ -386,7 +395,7 @@ export function Model3DPreview({
     >
       <p id="canvas-3d-help" className="sr-only">{t('help3d')}</p>
       <p className="sr-only" role="status" aria-live="polite">
-        {t('status3d', { elements: elements.length, selected: selectedIds.length })}
+        {t('status3d', { elements: renderable.length, selected: renderable.filter((element) => effectiveSelected.includes(element.id)).length })}
       </p>
       <Canvas
         camera={{
@@ -406,6 +415,7 @@ export function Model3DPreview({
           <ElementMesh
             key={element.id}
             element={element}
+            discipline={discipline}
             selectedIds={effectiveSelected}
             onSelectElement={(id) => onSelectElement?.(ghostParent.get(id) ?? id)}
           />

@@ -506,7 +506,7 @@
       },
       "layers": {
         "title": "2D plan layers",
-        "subtitle": "New elements are drawn on the active layer. Rename, recolor, hide or lock each layer.",
+        "subtitle": "New elements use their default layer unless a custom layer is active. Rename, recolor, hide or lock each layer.",
         "newLayer": "New layer",
         "layerColor": "{name} color",
         "colorInputLabel": "Color of layer {name}",
@@ -722,6 +722,20 @@
     },
     "defaults": {
       "projectName": "Untitled"
+    },
+    "discipline": {
+      "label": "Model discipline",
+      "views": {
+        "architecture": "Architecture",
+        "structure": "Structure",
+        "unified": "Unified (Arch + Struct)"
+      },
+      "plans": {
+        "architecture": "Architectural plan",
+        "structure": "Structural plan",
+        "unified": "Coordination plan"
+      },
+      "visibleCount": "{count, plural, one {# visible element} other {# visible elements}}"
     },
     "canvas": {
       "annotationEditor": "Annotation text",

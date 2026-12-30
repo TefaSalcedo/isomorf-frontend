@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanLayer } from '@/types/project';
 import { createColumn, createWall } from './elements';
-import { countElementsByLayer, createLayer, defaultLayerFor, defaultLayers, ensureLayers, isElementLocked, isElementVisible, LAYER_PALETTE, layerOf, lineweightToStroke, resolveLineStyle } from './layers';
+import { countElementsByLayer, createLayer, defaultLayerFor, defaultLayers, ensureLayers, isElementLocked, isElementVisible, isElementVisibleInDiscipline, LAYER_PALETTE, layerOf, lineweightToStroke, resolveLineStyle, resolveNewElementLayerId } from './layers';
 
 describe('defaultLayers', () => {
   it('provides architecture, structure and openings layers', () => {
@@ -30,6 +30,49 @@ describe('defaultLayerFor', () => {
     expect(defaultLayerFor('door')).toBe('openings');
     expect(defaultLayerFor('window')).toBe('openings');
     expect(defaultLayerFor('wall')).toBe('architecture');
+    expect(defaultLayerFor('slab')).toBe('structure');
+    expect(defaultLayerFor('opening')).toBe('openings');
+    expect(defaultLayerFor('block_ref')).toBe('architecture');
+    expect(defaultLayerFor('line')).toBe('architecture');
+  });
+});
+
+describe('resolveNewElementLayerId', () => {
+  it('uses the type default while a built-in layer is active', () => {
+    expect(resolveNewElementLayerId('column', defaultLayers(), 'architecture')).toBe('structure');
+    expect(resolveNewElementLayerId('opening', defaultLayers(), 'structure')).toBe('openings');
+  });
+
+  it('keeps the active layer for custom layers or when the default layer is missing', () => {
+    const custom = createLayer(1);
+    expect(resolveNewElementLayerId('column', [...defaultLayers(), custom], custom.id)).toBe(custom.id);
+    expect(resolveNewElementLayerId('beam', defaultLayers().filter((layer) => layer.id !== 'structure'), 'architecture')).toBe('architecture');
+  });
+});
+
+describe('isElementVisibleInDiscipline', () => {
+  const wall = createWall('wall', 'p1', { x: 0, y: 0 }, { x: 300, y: 0 });
+  const partition = { ...wall, properties: { ...wall.properties, wall_type: 'partition' as const } };
+  const column = createColumn('column', 'p1', { x: 0, y: 0 });
+
+  it('filters existing mixed-discipline elements even if they were saved on the same built-in layer', () => {
+    const legacyColumn = { ...column, properties: { ...column.properties, layer_id: 'architecture' } };
+    const layers = defaultLayers();
+    expect(isElementVisibleInDiscipline(legacyColumn, layers, 'architecture')).toBe(false);
+    expect(isElementVisibleInDiscipline(legacyColumn, layers, 'structure')).toBe(true);
+    expect(isElementVisibleInDiscipline(partition, layers, 'architecture')).toBe(true);
+    expect(isElementVisibleInDiscipline(partition, layers, 'structure')).toBe(false);
+    expect(isElementVisibleInDiscipline(wall, layers, 'architecture')).toBe(true);
+    expect(isElementVisibleInDiscipline(wall, layers, 'structure')).toBe(true);
+    expect(isElementVisibleInDiscipline(partition, layers, 'unified')).toBe(true);
+    expect(isElementVisibleInDiscipline(legacyColumn, layers, 'unified')).toBe(true);
+  });
+
+  it('honors a hidden layer even in Unified and handles missing layers', () => {
+    const layers = defaultLayers().map((layer) => ({ ...layer, visible: layer.id !== 'structure' }));
+    expect(isElementVisibleInDiscipline(column, layers, 'structure')).toBe(false);
+    expect(isElementVisibleInDiscipline(column, layers, 'unified')).toBe(false);
+    expect(isElementVisibleInDiscipline(column, [], 'structure')).toBe(true);
   });
 });
 
