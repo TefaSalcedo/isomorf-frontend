@@ -4,7 +4,7 @@ import { createOpening, createPolygon, createSpline, createWall, drawModeOf } fr
 import { applyGrip, definingPoints, gripsFor, mirrorElement, translateElement } from './edit-ops';
 import { defaultLayerFor } from './layers';
 import { disciplineForType } from './discipline';
-import { chainPaths, discretizeSpline, gridAxisPaths, isStoryId, polylinePath, wallOpeningProfile } from './plan-geometry';
+import { chainPaths, discretizeSpline, gridAxisPaths, isStoryId, openingPlanPath, polylinePath, wallOpeningProfile, wallThicknessMeters } from './plan-geometry';
 
 const points = [{ x: 0, y: 0 }, { x: 50, y: 100 }, { x: 100, y: 0 }];
 
@@ -73,5 +73,14 @@ describe('plan geometry', () => {
     expect(Math.max(...profile.map((p) => p.x))).toBe(300);
     expect(Math.min(...profile.map((p) => p.y))).toBe(90);
     expect(wallOpeningProfile({ ...opening, properties: { ...opening.properties, local_s: 400 } }, host)).toEqual([]);
+  });
+
+  it('converts structural wall thickness from millimeters for the mesh and plan cutout', () => {
+    const wall = createWall('wall', 'project', { x: 0, y: 0 }, { x: 300, y: 0 }, { thickness: 0.15 });
+    const opening = createOpening('opening', 'project', { x: 100, y: -10 }, { x: 150, y: 10 });
+    expect(wallThicknessMeters(wall)).toBe(0.15);
+    wall.properties.thickness_tw = 200;
+    expect(wallThicknessMeters(wall)).toBe(0.2);
+    expect(openingPlanPath(opening, wall).map((point) => point.y)).toEqual([-11, -11, 11, 11]);
   });
 });

@@ -29,7 +29,7 @@ import { ANNOTATION_TYPES } from '@/lib/editor/elements';
 import { blockById, instantiateBlock } from '@/lib/editor/blocks';
 import type { DisciplineView } from '@/lib/editor/discipline';
 import { isElementVisibleInDiscipline } from '@/lib/editor/layers';
-import { chainPaths, isHostedOpening, slabOpeningProfile, wallOpeningProfile, type HostedOpening } from '@/lib/editor/plan-geometry';
+import { chainPaths, isHostedOpening, slabOpeningProfile, wallOpeningProfile, wallThicknessMeters, type HostedOpening } from '@/lib/editor/plan-geometry';
 import { rectCorners, sampleArcPoints, type Point } from '@/lib/editor/geometry';
 
 function cmToMeters(value: number): number {
@@ -87,7 +87,7 @@ function WallMesh({ wall, openings, selected, onSelect, translucent }: { wall: W
   const z = (startZ + endZ) / 2;
   const length = Math.hypot(endX - startX, endZ - startZ);
   const height = wall.properties.height_hw ?? wall.properties.height ?? 2.5;
-  const thickness = wall.properties.thickness_tw ?? wall.properties.thickness ?? 0.15;
+  const thickness = wallThicknessMeters(wall);
   const base = wall.properties.base_elevation ?? 0;
   const holes = openings.map((opening) => wallOpeningProfile(opening, wall));
   const outline = [{ x: 0, y: 0 }, { x: length * 100, y: 0 }, { x: length * 100, y: height * 100 }, { x: 0, y: height * 100 }];

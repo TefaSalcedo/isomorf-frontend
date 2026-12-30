@@ -135,6 +135,11 @@ export function isOpeningHost(element: ProjectElement) {
 export type HostedOpening = Extract<ProjectElement, { element_type: 'opening' | 'door' | 'window' }>;
 export type OpeningHost = WallElement | SlabElement;
 
+export function wallThicknessMeters(wall: WallElement): number {
+  const { thickness_tw, thickness } = wall.properties;
+  return thickness_tw != null ? thickness_tw / 1000 : thickness ?? 0.15;
+}
+
 export function boundsOf(points: Point[]) {
   return points.reduce((bounds, point) => ({
     minX: Math.min(bounds.minX, point.x), minY: Math.min(bounds.minY, point.y),
@@ -186,7 +191,7 @@ export function openingPlanPath(opening: HostedOpening, host?: OpeningHost): Poi
     const length = Math.hypot(host.x2 - host.x1, host.y2 - host.y1);
     const dx = (host.x2 - host.x1) / length;
     const dy = (host.y2 - host.y1) / length;
-    const t = (host.properties.thickness_tw ?? host.properties.thickness ?? 0.15) * 50 + 1;
+    const t = wallThicknessMeters(host) * 50 + 1;
     return [[minX, -t], [maxX, -t], [maxX, t], [minX, t]].map(([s, n]) => ({ x: host.x1 + s * dx - n * dy, y: host.y1 + s * dy + n * dx }));
   }
   const ring = opening.properties.shape === 'polygon' ? opening.properties.polygon?.outer_ring : undefined;
