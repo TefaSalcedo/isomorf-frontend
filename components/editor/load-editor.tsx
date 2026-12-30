@@ -18,7 +18,7 @@ const loadTypes: { id: LoadType; icon: typeof MoveDown; className: string }[] = 
   { id: 'self_weight', icon: CloudRain, className: 'bg-emerald-950/50 text-emerald-400' },
 ];
 
-export function LoadEditor({ projectId, state, readOnly }: { projectId: string; state: Pick<EditorState, 'elements' | 'selectedIds'>; readOnly?: boolean }) {
+export function LoadEditor({ projectId, state, readOnly }: Readonly<{ projectId: string; state: Pick<EditorState, 'elements' | 'selectedIds'>; readOnly?: boolean }>) {
   const t = useTranslations('editor.panels.loads');
   const tl = useTranslations('editor.loadTypes');
   const tp = useTranslations('editor.panels.properties');
