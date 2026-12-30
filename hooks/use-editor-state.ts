@@ -1281,12 +1281,14 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       }
       const next = applyElementChanges(el, action.changes, state.elements);
       if (next === el) return state;
-      if (isHostedOpening(next) && next.properties.host_id) {
+      if (isHostedOpening(el) && isHostedOpening(next) && next.properties.host_id) {
         const host = state.elements.find((candidate) => candidate.id === next.properties.host_id && candidate.project_id === el.project_id && isOpeningHost(candidate));
         if (!host || !isOpeningHost(host)) return state;
         const relinked = next.properties.host_id !== el.properties.host_id;
+        const patch = action.changes.properties;
+        const explicitStart = patch && 'local_s' in patch && typeof patch.local_s === 'number' ? patch.local_s : undefined;
         const local_s = host.element_type === 'wall'
-          ? (relinked ? action.changes.properties?.local_s : next.properties.local_s) ?? wallOpeningLocalStart(next, host)
+          ? (relinked ? explicitStart : next.properties.local_s) ?? wallOpeningLocalStart(next, host)
           : next.properties.local_s;
         next.properties = { ...next.properties, host_type: host.element_type, local_s };
       }
