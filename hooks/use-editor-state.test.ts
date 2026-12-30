@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createColumn, createJoist, createMatFoundation, createSlab, createStair, createWall } from '@/lib/editor/elements';
+import { applyGrip } from '@/lib/editor/edit-ops';
+import { createArc, createColumn, createJoist, createMatFoundation, createSlab, createStair, createWall } from '@/lib/editor/elements';
 import type { ProjectElement } from '@/types/project';
 import { applyElementChanges, propagateEndpointChange } from './use-editor-state';
 
@@ -19,6 +20,20 @@ describe('propagateEndpointChange', () => {
 });
 
 describe('applyElementChanges', () => {
+  it.each([
+    { sweep_angle_rad: Math.PI / 6 },
+    { end_angle: Math.PI / 6 },
+  ])('keeps a shortened arc short when its endpoint is dragged (%j)', (properties) => {
+    const at = (angle: number) => ({ x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) });
+    const arc = createArc('arc', 'project', at(0), at(Math.PI / 2), at(Math.PI))!;
+    const shortened = applyElementChanges(arc, { properties } as Partial<ProjectElement>, [arc]);
+    if (shortened.element_type !== 'arc') throw new Error('Expected an arc');
+    expect(shortened.properties.mid.x).toBeCloseTo(at(Math.PI / 12).x);
+    expect(shortened.properties.mid.y).toBeCloseTo(at(Math.PI / 12).y);
+    expect(shortened.properties.through_point).toEqual(shortened.properties.mid);
+    const dragged = applyGrip(shortened, { kind: 'end', point: at(Math.PI / 6) }, at(Math.PI / 4));
+    expect(dragged.properties).toMatchObject({ sweep_angle_rad: expect.closeTo(Math.PI / 4) });
+  });
   const start = { x: 0, y: 0 };
   const end = { x: 400, y: 200 };
   it.each([

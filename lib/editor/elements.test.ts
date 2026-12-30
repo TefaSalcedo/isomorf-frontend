@@ -42,6 +42,13 @@ it('preserves the center and radius of a legacy offset arc with a stale midpoint
   expect(Math.hypot(normalized.properties.mid.x, normalized.properties.mid.y)).toBeCloseTo(150);
 });
 
+it('preserves an interior through-point on a clockwise arc crossing zero', () => {
+  const at = (angle: number) => ({ x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) });
+  const through = at(-0.1);
+  const arc = createArc('arc', 'project', at(0.4), through, at(-0.6))!;
+  expect(normalizeElement(arc).properties).toMatchObject({ mid: through, through_point: through });
+});
+
 describe('createWall', () => {
   it('computes length and rotation from endpoints', () => {
     const wall = createWall('w1', 'p1', { x: 0, y: 0 }, { x: 300, y: 400 });

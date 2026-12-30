@@ -226,7 +226,10 @@ export function normalizeElement(element: ProjectElement): ProjectElement {
       const a = at(start);
       const b = at(start + sweep);
       const storedMid = props.through_point ?? props.mid;
+      const midAngle = storedMid && Math.atan2(storedMid.y - center.y, storedMid.x - center.x);
+      const travelled = midAngle == null ? 0 : sweep > 0 ? ccwSweep(start, midAngle) : ccwSweep(midAngle, start);
       const mid = storedMid && Math.abs(distance(center, storedMid) - props.radius) < 1e-4
+        && travelled > 1e-9 && travelled < Math.abs(sweep) - 1e-9
         ? storedMid : at(start + sweep / 2);
       return { ...withRefs, x1: a.x, y1: a.y, x2: b.x, y2: b.y, length: Math.max(1, props.radius * Math.abs(sweep)), properties: {
         ...props, center, start_angle_rad: start, sweep_angle_rad: sweep,

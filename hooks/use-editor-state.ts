@@ -348,10 +348,16 @@ export function applyElementChanges(
     const points = chainControls(next);
     return points.length ? { ...next, ...chainGeometry(points, chainPaths(next)) } : next;
   }
-  if (next.element_type === 'arc' && changes.properties
-    && ('start_angle_rad' in changes.properties || 'sweep_angle_rad' in changes.properties || 'radius' in changes.properties)) {
-    const props = next.properties;
-    return normalizeElement({ ...next, properties: { ...props, through_point: null } });
+  if (next.element_type === 'arc' && changes.properties) {
+    const patch = changes.properties;
+    const legacyAnglesEdited = 'start_angle' in patch || 'end_angle' in patch || 'clockwise' in patch;
+    if (legacyAnglesEdited || 'start_angle_rad' in patch || 'sweep_angle_rad' in patch || 'radius' in patch) {
+      return normalizeElement({ ...next, properties: {
+        ...next.properties,
+        ...('start_angle' in patch && !('start_angle_rad' in patch) ? { start_angle_rad: null } : {}),
+        ...(legacyAnglesEdited && !('sweep_angle_rad' in patch) ? { sweep_angle_rad: null } : {}),
+      } });
+    }
   }
   if (mode === 'arc' && (changes.x1 !== undefined || changes.y1 !== undefined || changes.x2 !== undefined || changes.y2 !== undefined)) {
     const arc = next as ArcElement;
