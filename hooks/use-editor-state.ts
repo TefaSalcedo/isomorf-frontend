@@ -469,11 +469,33 @@ function newEditSession(op: EditOp): EditSession {
   };
 }
 
+function moveWallOpeningAnchor(previous: ProjectElement, next: ProjectElement, elements: ProjectElement[]): ProjectElement {
+  if (!isHostedOpening(previous) || !isHostedOpening(next) || !next.properties.host_id
+    || previous.properties.host_id !== next.properties.host_id
+    || previous.properties.local_s !== next.properties.local_s) return next;
+  const dx = ((next.x1 - previous.x1) + (next.x2 - previous.x2)) / 2;
+  const dy = ((next.y1 - previous.y1) + (next.y2 - previous.y2)) / 2;
+  if (!dx && !dy) return next;
+  const wall = elements.find((element) => element.id === next.properties.host_id && element.project_id === next.project_id);
+  if (wall?.element_type !== 'wall') return next;
+  const wx = wall.x2 - wall.x1;
+  const wy = wall.y2 - wall.y1;
+  const length = Math.hypot(wx, wy);
+  if (!length) return next;
+  const start = previous.properties.local_s ?? wallOpeningLocalStart(previous, wall);
+  return { ...next, properties: { ...next.properties, local_s: Math.max(0, start + (dx * wx + dy * wy) / length) } };
+}
+
 /** Swap edited elements in and append clones — one document change, one
  *  dirty flag; persistence rides the existing PUT + revision flow. */
 function commitEdits(state: EditorState, replaced: ProjectElement[], added: ProjectElement[]): EditorState {
   const byId = new Map(replaced.map((el) => [el.id, el]));
-  const elements = state.elements.map((el) => byId.get(el.id) ?? el).concat(added);
+  const elements = state.elements.map((el) => {
+    const next = byId.get(el.id);
+    if (!next) return el;
+    if (isHostedOpening(next) && next.properties.host_id && byId.has(next.properties.host_id)) return next;
+    return moveWallOpeningAnchor(el, next, state.elements);
+  }).concat(added);
   return { ...state, elements, dirty: true };
 }
 
@@ -1249,7 +1271,8 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       if (!previous || isElementLocked(previous, state.layers)) return state;
       const oldStart = { x: previous.x1, y: previous.y1 };
       const oldEnd = { x: previous.x2, y: previous.y2 };
-      let elements = replaceInArray(state.elements, previous.id, action.element);
+      const replacement = moveWallOpeningAnchor(previous, action.element, state.elements);
+      let elements = replaceInArray(state.elements, previous.id, replacement);
       // Line-mode endpoint grips keep the shared-endpoint propagation the
       // old circular handles provided.
       if (drawModeOf(previous.element_type) === 'line') {
@@ -1279,8 +1302,11 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       if (el.element_type === 'wall' && wallIntersectsVisibleColumn(state, proposedStart, proposedEnd)) {
         return state;
       }
-      const next = applyElementChanges(el, action.changes, state.elements);
+      let next = applyElementChanges(el, action.changes, state.elements);
       if (next === el) return state;
+      if (!action.changes.properties || !('local_s' in action.changes.properties)) {
+        next = moveWallOpeningAnchor(el, next, state.elements);
+      }
       if (isHostedOpening(el) && isHostedOpening(next) && next.properties.host_id) {
         const host = state.elements.find((candidate) => candidate.id === next.properties.host_id && candidate.project_id === el.project_id && isOpeningHost(candidate));
         if (!host || !isOpeningHost(host)) return state;
@@ -1316,7 +1342,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         // individually.
         if (hasGeometryChange && drawModeOf(el.element_type) === 'point') return el;
         changed = true;
-        return applyElementChanges(el, action.changes, state.elements);
+        return moveWallOpeningAnchor(el, applyElementChanges(el, action.changes, state.elements), state.elements);
       });
       if (!changed) return state;
       return { ...state, elements, dirty: true };

@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { LocaleProvider } from '@/lib/i18n/locale-context';
 import { createColumn, createLine, createOpening, createWall } from '@/lib/editor/elements';
+import { applyGrip, gripsFor } from '@/lib/editor/edit-ops';
 import { openingPlanPath } from '@/lib/editor/plan-geometry';
 import type { ArcElement, CircleElement, PolylineElement, Project } from '@/types/project';
 import { useEditorState } from './use-editor-state';
@@ -27,6 +28,32 @@ function renderEditor() {
 }
 
 describe('wall-hosted opening anchors', () => {
+  it.each(['grip', 'position', 'move'])('updates the saved wall cutout by the opening displacement (%s)', (method) => {
+    const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 500, y: 0 });
+    const opening = createOpening('opening', project.id, { x: 100, y: 0 }, { x: 150, y: 30 });
+    opening.properties = { ...opening.properties, width_bo: 50, host_id: wall.id, local_s: null };
+    const { result } = renderHook(() => useEditorState({ ...project, elements: [wall, opening] }), { wrapper });
+    const { actions } = result.current;
+    act(() => actions.replaceElement({ ...wall, x1: 200, x2: 700 }));
+    const anchored = result.current.state.elements[1];
+    if (method === 'grip') {
+      const grip = gripsFor(anchored).find((candidate) => candidate.kind === 'center')!;
+      act(() => actions.replaceElement(applyGrip(anchored, grip, { x: grip.point.x + 40, y: grip.point.y + 15 })));
+    } else if (method === 'position') {
+      act(() => actions.updateElement(opening.id, { x1: 140, y1: 15, x2: 190, y2: 45 }));
+    } else {
+      act(() => actions.select(opening.id, false));
+      act(() => actions.armEdit('move'));
+      act(() => actions.editPick({ x: 0, y: 0 }, null, true));
+      act(() => actions.editPick({ x: 40, y: 15 }, null, true));
+    }
+    const [movedWall, moved] = result.current.state.elements;
+    if (movedWall.element_type !== 'wall' || moved.element_type !== 'opening') throw new Error('Expected a wall and opening');
+    expect(result.current.state.dirty).toBe(true);
+    expect(moved.properties.local_s).toBe(140);
+    expect(openingPlanPath(moved, movedWall).map(({ x }) => x)).toEqual([340, 390, 390, 340]);
+  });
+
   it.each(['link', 'load', 'history'])('anchors an opening before the host moves (%s)', (source) => {
     const wall = createWall('wall', project.id, { x: 0, y: 0 }, { x: 300, y: 0 });
     const opening = createOpening('opening', project.id, { x: 100, y: 0 }, { x: 150, y: 30 });
